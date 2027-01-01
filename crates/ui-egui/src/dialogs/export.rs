@@ -383,6 +383,8 @@ const fn spec(id: &'static str, label: &'static str, min: f64, max: f64, default
 
 pub(super) const QUALITY: ControlSpec = spec("export.quality", "Quality", 1.0, 100.0, 90.0, 1.0);
 
+const DETAIL_STRENGTH: ControlSpec = spec("export.aiDetailStrength", "Detail strength (%)", 0.0, 100.0, 35.0, 1.0);
+
 pub(super) const LIMIT_KB: ControlSpec = spec("export.limitKb", "Limit file size (KB, 0 = off)", 0.0, 20_000.0, 0.0, 10.0);
 
 // whole pixels: a typed size is snapped to the step, and 1080 or 1350 must stay what was typed

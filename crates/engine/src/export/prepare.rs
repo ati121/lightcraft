@@ -96,7 +96,9 @@ impl RenderWork {
             let r = {
                 let mut rendered = r;
                 if let Some(scale) = opts.ai_upscale {
-                    rendered.image = super::upscale::enhance(&rendered.image, scale, opts.ai_detail, &std::sync::atomic::AtomicBool::new(false))?;
+                    let strength = if opts.ai_detail { opts.ai_detail_strength.unwrap_or(100) } else { 0 };
+                    rendered.image =
+                        super::upscale::enhance_at_strength(&rendered.image, scale, strength, &std::sync::atomic::AtomicBool::new(false))?;
                 }
                 rendered
             };

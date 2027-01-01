@@ -167,10 +167,15 @@ fn detail_tile(dir: &Path, tile: &Rgba8, scale: usize, cancel: &AtomicBool) -> R
 /// Enhance a cropped, developed image or viewport on a worker. Process overlapping regions so
 /// large photos never need a second full 4× working image. Discard the overlap at internal seams.
 pub fn enhance(source: &Rgba8, scale: u8, detail: bool, cancel: &AtomicBool) -> Result<Rgba8, String> {
+    enhance_at_strength(source, scale, if detail { 100 } else { 0 }, cancel)
+}
+
+pub(super) fn enhance_at_strength(source: &Rgba8, scale: u8, strength: u8, cancel: &AtomicBool) -> Result<Rgba8, String> {
     let scale = usize::from(scale);
     let width = source.width.saturating_mul(scale);
     let height = source.height.saturating_mul(scale);
     if !(2..=4).contains(&scale)
+        || strength > 100
         || width == 0
         || height == 0
         || width.saturating_mul(height) > super::MAX_ENLARGED_PIXELS as usize
@@ -178,12 +183,32 @@ pub fn enhance(source: &Rgba8, scale: u8, detail: bool, cancel: &AtomicBool) -> 
     {
         return Err(INVALID.into());
     }
-    let dir = detail.then(engine_dir).transpose()?;
-    let (side, margin) = if detail { (1536, 32) } else { (fsrcnn::TILE, fsrcnn::MARGIN) };
-    let mut data = Vec::new();
-    if source.width > side || source.height > side {
-        data.try_reserve_exact(width * height).map_err(|_| FAILED)?;
-        data.resize(width * height, [0; 4]);
+    let mut output = Rgba8 { width, height, data: Vec::new() };
+    if strength > 0 {
+        render_tiles(source, scale, Pass::Detail(&engine_dir()?), &mut output, cancel)?;
+    }
+    if strength < 100 {
+        // Mix the bounded natural tiles directly into the existing output, keeping the same
+        // overlap and sampling grid as each endpoint. Neither endpoint runs both networks.
+        render_tiles(source, scale, Pass::Natural { keep_detail: strength }, &mut output, cancel)?;
+    }
+    Ok(output)
+}
+
+enum Pass<'a> {
+    Detail(&'a Path),
+    Natural { keep_detail: u8 },
+}
+
+fn render_tiles(source: &Rgba8, scale: usize, pass: Pass<'_>, output: &mut Rgba8, cancel: &AtomicBool) -> Result<(), String> {
+    let (side, margin) = match pass {
+        Pass::Detail(_) => (1536, 32),
+        Pass::Natural { .. } => (fsrcnn::TILE, fsrcnn::MARGIN),
+    };
+    if output.data.is_empty() && (source.width > side || source.height > side) {
+        let pixels = output.width * output.height;
+        output.data.try_reserve_exact(pixels).map_err(|_| FAILED)?;
+        output.data.resize(pixels, [0; 4]);
     }
     for y in (0..source.height).step_by(side) {
         for x in (0..source.width).step_by(side) {
@@ -199,23 +224,54 @@ pub fn enhance(source: &Rgba8, scale: u8, detail: bool, cancel: &AtomicBool) -> 
                 height: y1 - y0,
                 data: source.data.chunks_exact(source.width).skip(y0).take(y1 - y0).flat_map(|row| row[x0..x1].iter().copied()).collect(),
             };
-            let result = if let Some(dir) = &dir {
+            let result = if let Pass::Detail(dir) = pass {
                 detail_tile(dir, &tile, scale, cancel)?
             } else {
                 // Bound feature memory across a batch. A preview can run between export tiles.
                 let _slot = NATURAL.lock().unwrap_or_else(|poison| poison.into_inner());
                 fsrcnn::upscale(&tile, scale, cancel).ok_or_else(|| if cancel.load(Ordering::Relaxed) { CANCELLED } else { INVALID })?
             };
-            if data.is_empty() {
-                return Ok(result);
+            if output.data.is_empty() {
+                *output = result;
+                return Ok(());
             }
             let span = (source.width - x).min(side) * scale;
             for row in 0..(source.height - y).min(side) * scale {
                 let start = ((y - y0) * scale + row) * result.width + (x - x0) * scale;
-                let dest = (y * scale + row) * width + x * scale;
-                data[dest..dest + span].copy_from_slice(&result.data[start..start + span]);
+                let dest = (y * scale + row) * output.width + x * scale;
+                let target = &mut output.data[dest..dest + span];
+                let pixels = &result.data[start..start + span];
+                match pass {
+                    Pass::Natural { keep_detail } if keep_detail > 0 => mix_detail(target, pixels, keep_detail),
+                    _ => target.copy_from_slice(pixels),
+                }
             }
         }
     }
-    Ok(Rgba8 { width, height, data })
+    Ok(())
+}
+
+// The two outputs cover the same pixels. Only mix RGB, leaving the restored source alpha alone.
+fn mix_detail(detail: &mut [[u8; 4]], natural: &[[u8; 4]], strength: u8) {
+    let weight = u16::from(strength);
+    for (out, base) in detail.iter_mut().zip(natural) {
+        for channel in 0..3 {
+            let sum = u16::from(out[channel]) * weight + u16::from(base[channel]) * (100 - weight);
+            out[channel] = ((sum + 50) / 100) as u8;
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn detail_strength_mixes_light_and_dark_edges_without_affecting_alpha() {
+        let natural = [[120, 210, 15, 255], [0, 255, 91, 128]];
+        let detail = [[220, 10, 215, 64], [255, 0, 91, 0]];
+        let mut output = detail;
+        mix_detail(&mut output, &natural, 35);
+        assert_eq!(output, [[155, 140, 85, 64], [89, 166, 91, 0]]);
+    }
 }

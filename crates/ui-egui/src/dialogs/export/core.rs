@@ -218,6 +218,13 @@ pub(super) fn body(app: &mut LightcraftApp, ui: &mut egui::Ui, t: &Tokens, dlg: 
                 &[(false, "Natural photo (fast)", "natural"), (true, "Extra detail (slow)", "detail")],
                 &mut opts.ai_detail,
             );
+            if opts.ai_detail {
+                let mut strength = opts.ai_detail_strength.map(f64::from).unwrap_or(super::DETAIL_STRENGTH.default);
+                num(ui, &super::DETAIL_STRENGTH, &mut strength);
+                opts.ai_detail_strength = Some(strength.round().clamp(0.0, 100.0) as u8);
+            } else {
+                opts.ai_detail_strength = None;
+            }
             super::print_resolution(ui, &mut opts.ppi);
             Some(Resize {
                 mode: lightcraft_engine::export::ResizeMode::Percent,

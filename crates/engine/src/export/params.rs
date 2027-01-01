@@ -14,6 +14,7 @@ impl Default for ExportOptions {
             resize: None,
             ai_upscale: None,
             ai_detail: false,
+            ai_detail_strength: None,
             ppi: 240,
             limit_kb: None,
             sharpen: SharpenFor::None,
@@ -55,6 +56,7 @@ pub const OPTION_PARAMS: &[&str] = &[
     "resize",
     "aiUpscale",
     "aiDetail",
+    "aiDetailStrength",
     "longEdge",
     "shortEdge",
     "width",
@@ -311,6 +313,12 @@ impl ExportOptions {
                 "aiUpscale" => {
                     int(k, v, 2, 4)?;
                 }
+                "aiDetailStrength" => {
+                    int(k, v, 0, 100)?;
+                    if obj.get("aiDetail").and_then(Value::as_bool) != Some(true) {
+                        return Err(bad("Choose Extra detail to set detail strength.".into()));
+                    }
+                }
                 "longEdge" | "shortEdge" | "width" | "height" | "megapixels" | "percent" => {
                     num(k, v, 0.0, 1.0e9)?;
                 }
@@ -519,6 +527,7 @@ impl ExportOptions {
             resize: Self::resize_from_json(p),
             ai_upscale: u("aiUpscale").filter(|v| (2..=4).contains(v)).map(|v| v as u8),
             ai_detail: p.get("aiDetail").and_then(Value::as_bool).unwrap_or_default(),
+            ai_detail_strength: u("aiDetailStrength").filter(|&v| v <= 100).map(|v| v as u8),
             ppi: u("ppi").filter(|v| *v > 0).map_or(d.ppi, |v| v.min(u16::MAX as u64) as u16),
             limit_kb: u("limitKb").filter(|v| *v > 0).map(|v| v.min(u32::MAX as u64) as u32),
             sharpen: s("sharpen").and_then(SharpenFor::parse).unwrap_or(d.sharpen),
@@ -677,6 +686,7 @@ impl ExportOptions {
     pub fn clear_upscale(&mut self) {
         self.ai_upscale = None;
         self.ai_detail = false;
+        self.ai_detail_strength = None;
     }
 
     pub(super) fn validate_upscale(&self) -> Result<(), &'static str> {

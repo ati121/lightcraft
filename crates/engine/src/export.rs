@@ -71,6 +71,9 @@ pub struct ExportOptions {
     /// Opt in to the heavier texture reconstruction for this export only.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub ai_detail: bool,
+    /// Percentage of the detail model in the result. Older callers used full strength.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub ai_detail_strength: Option<u8>,
     /// Print resolution written into the file (pixels per inch).
     pub ppi: u16,
     /// JPEG only: largest quality whose file fits in this many KB.

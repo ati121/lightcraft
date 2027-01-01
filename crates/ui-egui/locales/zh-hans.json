@@ -2574,6 +2574,8 @@
   "Upscale style": "放大风格",
   "Natural photo (fast)": "自然照片（快速）",
   "Extra detail (slow)": "细节增强（较慢）",
+  "Detail strength (%)": "细节强度（%）",
+  "Choose Extra detail to set detail strength.": "请先选择「细节增强」再调整强度。",
   "Choose an AI upscale factor to enhance details.": "请先选择 AI 放大倍数，再使用细节增强。",
   "Upscale by": "放大倍数",
   "2×": "2 倍",

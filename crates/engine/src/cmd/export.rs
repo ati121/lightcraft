@@ -60,6 +60,7 @@ impl Session {
             // Only an explicit request for this export may run either model.
             o.remove("aiUpscale");
             o.remove("aiDetail");
+            o.remove("aiDetailStrength");
             for (k, v) in own.iter().filter(|(k, _)| *k != "preset") {
                 o.insert(k.clone(), v.clone());
             }
@@ -78,7 +79,7 @@ fn list(s: &Session) -> Value {
 }
 
 /// Params that describe a destination or a selection, not the export settings.
-const NOT_SETTINGS: &[&str] = &["ids", "path", "dir", "preset", "aiUpscale", "aiDetail"];
+const NOT_SETTINGS: &[&str] = &["ids", "path", "dir", "preset", "aiUpscale", "aiDetail", "aiDetailStrength"];
 
 fn save(s: &mut Session, p: &Value) -> Result<Value> {
     const ID: &str = "export.savePreset";
