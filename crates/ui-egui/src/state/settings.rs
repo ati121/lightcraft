@@ -135,6 +135,9 @@ pub struct AppSettings {
     /// `confirmDelete: false` by default (#1239).
     #[serde(rename = "askBeforeDelete")]
     pub confirm_delete: bool,
+    /// Opt in separately from library deletion, including for existing installations.
+    #[serde(default)]
+    pub recycle_originals: bool,
     /// Ask before photos dropped on a Folders row move there on disk (the dialog's "Don't ask
     /// again" turns it off).
     pub ask_before_move: bool,
@@ -292,6 +295,7 @@ impl Default for AppSettings {
             startup_view: StartupView::Last,
             check_for_updates_at_start: true,
             confirm_delete: true,
+            recycle_originals: false,
             ask_before_move: true,
             close_dialogs_outside: false,
             import_dropped_directly: false,

@@ -50,6 +50,15 @@ pub(super) fn general_tab(app: &mut LightcraftApp, ui: &mut egui::Ui, t: &Tokens
     heading(ui, t, "Culling");
     check(ui, "settings.autoAdvance", &mut app.ui.auto_advance, "Auto Advance: move to the next photo after rating or flagging");
     check(ui, "settings.confirmDelete", &mut app.ui.settings.confirm_delete, "Confirm before moving photos to Recently Deleted");
+    #[cfg(windows)]
+    {
+        check(ui, "settings.recycleOriginals", &mut app.ui.settings.recycle_originals, "Move original files to the Recycle Bin when deleting photos");
+        hint(
+            ui,
+            t,
+            "When checked, Delete immediately moves local originals to the Windows Recycle Bin and network originals to the NAS recycle folder. If the share has none, look for .LightCraft-Recycle beside the photos. Failed moves keep the originals and library entries.",
+        );
+    }
     check(ui, "settings.askBeforeMove", &mut app.ui.settings.ask_before_move, "Confirm before moving photos to another folder on disk");
     heading(ui, t, "Dialogs");
     check(ui, "settings.closeDialogsOutside", &mut app.ui.settings.close_dialogs_outside, "Close a dialog by clicking outside it");

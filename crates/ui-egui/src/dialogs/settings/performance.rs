@@ -253,16 +253,17 @@ fn smart_previews(app: &mut LightcraftApp, ui: &mut egui::Ui, t: &Tokens) {
     let available = loc["available"].as_bool().unwrap_or(true);
     let custom = loc["custom"].as_bool().unwrap_or(false);
     row(ui, t, crate::i18n::tr("Folder"), |ui| {
+        let default = crate::i18n::tr("(library default)");
         path_label(
             ui,
             "settingsSmartFolder",
             &path,
             egui::TextStyle::Body.resolve(ui.style()),
             if available { t.text } else { t.error },
-            if custom { 0.0 } else { label_width(ui, "(library default)", egui::TextStyle::Body) },
+            if custom { 0.0 } else { label_width(ui, default, egui::TextStyle::Body) },
         );
         if !custom {
-            let r = ui.label(RichText::new("(library default)").color(t.text));
+            let r = ui.label(RichText::new(default).color(t.text));
             register(ui, "text:settingsSmartDefault", r.rect);
         }
     });

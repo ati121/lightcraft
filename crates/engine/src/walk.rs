@@ -71,7 +71,10 @@ fn hidden_with_metadata(path: &Path, metadata: impl FnOnce() -> std::io::Result<
     {
         use std::os::windows::fs::MetadataExt;
         const FILE_ATTRIBUTE_HIDDEN: u32 = 0x2;
-        metadata().is_ok_and(|m| m.file_attributes() & FILE_ATTRIBUTE_HIDDEN != 0)
+        metadata().is_ok_and(|m| {
+            m.file_attributes() & FILE_ATTRIBUTE_HIDDEN != 0
+                || (m.is_dir() && path.file_name().is_some_and(|n| crate::trash::is_bin_name(&n.to_string_lossy())))
+        })
     }
     #[cfg(target_os = "macos")]
     {

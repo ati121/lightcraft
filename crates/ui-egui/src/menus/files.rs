@@ -1,48 +1,42 @@
 use super::{Dialog, LightcraftApp, Value, json};
 
-/// Use the original recorded in the catalog. A copy imported to a local folder
-/// has no link to the network file it was copied from.
-pub(crate) fn network_selection(app: &LightcraftApp) -> bool {
-    if !cfg!(windows) {
-        return false;
-    }
-    let selection = &app.session.selection;
-    // Menus are drawn every frame. Check all targets only on invocation.
-    selection.active.or_else(|| selection.ids.first().copied()).is_some_and(|id| lightcraft_engine::trash_job::is_network_photo(&app.session, id))
+pub(crate) fn recycle_originals_enabled(app: &LightcraftApp) -> bool {
+    cfg!(windows) && app.ui.settings.recycle_originals
 }
 
 /// The menu, context menu and keyboard all send the same explicit IDs. Never
-/// fall through to a catalog-only delete when the server refuses a request.
-pub(crate) fn delete_network_files(app: &mut LightcraftApp, params: &Value) -> Option<Result<Value, String>> {
-    if !cfg!(windows) {
+/// fall through to a catalog-only delete when the bin refuses a file.
+pub(crate) fn recycle_originals(app: &mut LightcraftApp, params: &Value) -> Option<Result<Value, String>> {
+    if !recycle_originals_enabled(app) {
         return None;
     }
     let ids = match app.session.targets(params) {
         Ok(ids) => ids,
         Err(e) => return Some(Err(e.to_string())),
     };
-    let network = ids.iter().filter(|id| lightcraft_engine::trash_job::is_network_photo(&app.session, **id)).count();
-    if network == 0 {
-        return None;
-    }
-    if network != ids.len() {
-        let why = crate::i18n::tr("Select network and local photos separately to delete them.");
-        app.toast_error_now(why);
-        return Some(Err(why.into()));
-    }
-    let result = app.run("photo.trashFiles", json!({"ids": ids, "noTrash": "delete"}));
+    let result = app.run("photo.trashFiles", json!({"ids": ids, "noTrash": "keep"}));
     match &result {
         Err(why) => app.toast_error_now(why.as_str()),
         Ok(report) => {
             let removed = report["removed"].as_u64().unwrap_or_default();
-            let erased = report["erased"].as_u64().unwrap_or_default();
-            let summary = crate::i18n::tr_format!("Removed {removed} photos · Deleted {erased} network files", removed = removed, erased = erased);
+            let trashed = report["trashed"].as_u64().unwrap_or_default();
+            let summary = crate::i18n::tr_format!(
+                "Removed {removed} photos · Moved {trashed} originals to the Recycle Bin",
+                removed = removed,
+                trashed = trashed
+            );
             if let Some(error) = report["notSaved"].as_str() {
                 app.toast_error_now(format!("{summary} · {error}"));
-            } else if let Some(why) = report["failed"][0]["why"].as_str() {
-                app.toast_error_now(format!("{summary} · {why}"));
+            } else if let Some(path) = report["failed"][0]["path"].as_str() {
+                app.toast_error_now(format!(
+                    "{summary} · {} {path}",
+                    crate::i18n::tr("Could not recycle this file. Check the connection and permissions:")
+                ));
             } else if removed < ids.len() as u64 {
                 app.toast_error_now(format!("{summary} · {}", crate::i18n::tr("Some originals could not be verified and were kept.")));
+            } else if report["shared"].as_u64().unwrap_or_default() > 0 {
+                let note = crate::i18n::tr("Originals still in use by other photos were kept.");
+                app.ui.toast = Some((format!("{summary} · {note}"), app.tick_now() + crate::TOAST_SECONDS, None));
             } else {
                 app.ui.toast = Some((summary, app.tick_now() + crate::TOAST_SECONDS, None));
             }
@@ -462,7 +456,11 @@ fn open_originals(app: &mut LightcraftApp, p: &Value) -> Result<Value, String> {
         return Err("no photo selected".into());
     }
     if ids.len() > MAX_ORIGINALS {
-        return Err(format!("{} photos selected: open at most {MAX_ORIGINALS} originals at a time", ids.len()));
+        return Err(crate::i18n::tr_format!(
+            "{} photos selected: open at most {MAX_ORIGINALS} originals at a time",
+            ids.len(),
+            MAX_ORIGINALS = MAX_ORIGINALS
+        ));
     }
     let mut files = Vec::new();
     let mut skipped = Vec::new();
@@ -481,9 +479,9 @@ fn open_originals(app: &mut LightcraftApp, p: &Value) -> Result<Value, String> {
     if files.is_empty() {
         let why = skipped.first().and_then(|s| s["reason"].as_str()).unwrap_or("no original file");
         return Err(if skipped.len() == 1 {
-            format!("nothing to open: {why}")
+            crate::i18n::tr_format!("nothing to open: {why}", why = crate::i18n::tr(why))
         } else {
-            format!("nothing to open: none of these photos has its original file ({why})")
+            crate::i18n::tr_format!("nothing to open: none of these photos has its original file ({why})", why = crate::i18n::tr(why))
         });
     }
     let editor = requested_editor(p, app.ui.settings.external_editor.clone(), &app.ui.settings)?;

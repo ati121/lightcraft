@@ -6,7 +6,7 @@
 //! - macOS: the Finder's Trash (`NSFileManager`), which says where the file went, so undo can
 //!   put it back.
 //! - Linux and the other Unixes: the freedesktop.org Trash ([`xdg`]), likewise.
-//! - Windows: network shares support explicit erasure through the no-Trash path.
+//! - Windows: the Shell Recycle Bin for local files and a same-share move for NAS files.
 //! - The web: unavailable.
 //!
 //! A disk without a Trash (many network shares) answers [`BinError::NoTrash`]: the file stays,
@@ -16,33 +16,29 @@ use std::collections::{HashMap, HashSet};
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 
-/// Whether this build has a Trash to move files to (not on Windows or in the browser yet).
+#[cfg(windows)]
+mod windows;
+#[cfg(windows)]
+pub(crate) use windows::is_bin_name;
+
+/// Whether this build has a Trash to move files to.
 pub fn available() -> bool {
-    cfg!(all(unix, not(target_arch = "wasm32")))
+    cfg!(all(any(unix, windows), not(target_arch = "wasm32")))
 }
 
 /// A UNC share or an absolute path on a Windows network drive. In particular, the
 /// extended-length prefix of a local file (e.g. `\\?\C:\`) is not a UNC share.
-pub(crate) fn is_windows_share(path: &Path) -> bool {
-    #[cfg(windows)]
-    {
-        use std::path::{Component, Prefix};
-        let Some(Component::Prefix(prefix)) = path.components().next() else { return false };
-        match prefix.kind() {
-            Prefix::UNC(server, share) | Prefix::VerbatimUNC(server, share) => {
-                !server.is_empty() && server != "." && server != "?" && !share.is_empty()
-            }
-            Prefix::Disk(letter) | Prefix::VerbatimDisk(letter) if path.is_absolute() => {
-                let root = format!("{}:\\", char::from(letter));
-                lightcraft_sysmem::quiet_drive_errors(|| winsafe::GetDriveType(Some(&root)) == winsafe::co::DRIVE::REMOTE)
-            }
-            _ => false,
+#[cfg(windows)]
+fn is_windows_share(path: &Path) -> bool {
+    use std::path::{Component, Prefix};
+    let Some(Component::Prefix(prefix)) = path.components().next() else { return false };
+    match prefix.kind() {
+        Prefix::UNC(server, share) | Prefix::VerbatimUNC(server, share) => !server.is_empty() && server != "." && server != "?" && !share.is_empty(),
+        Prefix::Disk(letter) | Prefix::VerbatimDisk(letter) if path.is_absolute() => {
+            let root = format!("{}:\\", char::from(letter));
+            lightcraft_sysmem::quiet_drive_errors(|| winsafe::GetDriveType(Some(&root)) == winsafe::co::DRIVE::REMOTE)
         }
-    }
-    #[cfg(not(windows))]
-    {
-        let _ = path;
-        false
+        _ => false,
     }
 }
 
@@ -110,9 +106,18 @@ pub trait Bin: Send + Sync {
         std::fs::remove_file(path)
     }
 
-    /// Whether this Trash can take files at all here (the system's can't on Windows or in the
-    /// browser yet: asking is then refused before any photo leaves the library).
+    /// Whether this Trash can take files at all here.
     fn works_here(&self) -> bool {
+        true
+    }
+
+    /// Whether a file browsed directly in Local can be recycled before importing it.
+    fn accepts_browsed_files(&self) -> bool {
+        false
+    }
+
+    /// Whether unshared XMP sidecars follow their originals to the Trash.
+    fn take_sidecars(&self) -> bool {
         true
     }
 
@@ -142,13 +147,18 @@ impl Bin for SystemBin {
     }
 
     #[cfg(windows)]
-    fn erase(&self, path: &Path) -> std::io::Result<()> {
-        // The worker passes the canonical parent plus the original entry name. Refuse a
-        // reconnected drive or redirected folder that now points to a local disk.
-        if !is_windows_share(path) {
-            return Err(std::io::Error::other("the original is no longer on a network share"));
-        }
-        std::fs::remove_file(path)
+    fn erase(&self, _path: &Path) -> std::io::Result<()> {
+        Err(std::io::Error::new(std::io::ErrorKind::Unsupported, "Windows only supports recycling originals"))
+    }
+
+    #[cfg(windows)]
+    fn accepts_browsed_files(&self) -> bool {
+        true
+    }
+
+    #[cfg(windows)]
+    fn take_sidecars(&self) -> bool {
+        false
     }
     #[cfg(all(unix, not(target_os = "macos")))]
     fn put_back(&self, at: &Path, to: &Path) -> std::io::Result<()> {
@@ -204,9 +214,15 @@ fn rename_no_replace(a: &Path, b: &Path) -> std::io::Result<()> {
             Err(e) => return Err(e.into()),
         }
     }
+    #[cfg(windows)]
+    {
+        windows::rename(a, b)
+    }
+    #[cfg(not(windows))]
     link_no_replace(a, b)
 }
 
+#[cfg(any(not(windows), test))]
 fn link_no_replace(a: &Path, b: &Path) -> std::io::Result<()> {
     std::fs::hard_link(a, b)?;
     std::fs::remove_file(a).inspect_err(|_| {
@@ -786,16 +802,18 @@ fn system_trash_here(folder: &Path) -> TrashHere {
 }
 
 #[cfg(any(not(unix), target_arch = "wasm32"))]
-fn system_trash_here(folder: &Path) -> TrashHere {
-    if is_windows_share(folder) { TrashHere::No } else { TrashHere::Unknown }
+fn system_trash_here(_folder: &Path) -> TrashHere {
+    TrashHere::Unknown
 }
 
-#[cfg(not(any(unix, target_arch = "wasm32")))]
+#[cfg(windows)]
 fn system_trash(path: &Path) -> Result<Option<PathBuf>, BinError> {
-    if is_windows_share(path) {
-        return Err(BinError::NoTrash);
-    }
-    Err(BinError::Failed("moving files to the Recycle Bin is not available on Windows yet: nothing was changed".into()))
+    windows::recycle(path).map_err(|e| BinError::Failed(format!("{}: {e}", path.display())))
+}
+
+#[cfg(not(any(unix, windows, target_arch = "wasm32")))]
+fn system_trash(_path: &Path) -> Result<Option<PathBuf>, BinError> {
+    Err(BinError::Failed("there is no Trash here".into()))
 }
 
 #[cfg(target_arch = "wasm32")]

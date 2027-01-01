@@ -1537,8 +1537,8 @@ fn delete_key(app: &mut LightcraftApp, ctx: &egui::Context) -> bool {
         app.toast(ctx, crate::i18n::tr("These photos are already in Recently Deleted: use Photo → Restore or Delete Permanently"));
         return true;
     }
-    // A network original has the same Delete action in a folder and in an album.
-    crate::menus::delete_network_files(app, &json!({})).is_some() || crate::menus::delete_in_album(app, ctx) || crate::menus::confirm_delete(app)
+    // Opting in gives Delete the same recycle action in a folder and an album.
+    crate::menus::recycle_originals(app, &json!({})).is_some() || crate::menus::delete_in_album(app, ctx) || crate::menus::confirm_delete(app)
 }
 
 /// The selected photos, when there are some and every one of them is in Recently Deleted.

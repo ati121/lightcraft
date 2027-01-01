@@ -18,6 +18,12 @@
 
 pub mod limits;
 
+#[cfg(windows)]
+#[allow(unsafe_code)]
+mod recycle;
+#[cfg(windows)]
+pub use recycle::recycle_file;
+
 pub use limits::{available, effective_total};
 
 /// Return free allocator pages to the system. Returns the number of bytes released (always 0 on

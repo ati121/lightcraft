@@ -91,13 +91,8 @@ fn file_of(s: &Session, id: PhotoId) -> Option<&str> {
     }
 }
 
-/// Use the recorded source, including files browsed directly in the Local panel.
-pub fn is_network_photo(s: &Session, id: PhotoId) -> bool {
-    file_of(s, id).is_some_and(|path| crate::trash::is_windows_share(Path::new(path)))
-}
-
 fn eligible(s: &Session, id: PhotoId) -> bool {
-    s.catalog.photo(id).is_some_and(|p| !p.local || is_network_photo(s, id))
+    s.catalog.photo(id).is_some_and(|p| !p.local || (s.trash.accepts_browsed_files() && matches!(p.source, Source::File { .. })))
 }
 
 /// The selection for one Move Files to Trash, before the folders are surveyed.
@@ -287,9 +282,7 @@ impl Survey {
 impl TrashPlan {
     /// The checks `photo.trashFiles` makes before anything (in its words), and what stays.
     pub fn new(s: &Session, ids: &[PhotoId], c: &str) -> Result<TrashPlan> {
-        // Windows has no system Trash backend. Only a selection entirely on network
-        // shares can use its direct-delete path, with the same ownership and identity checks.
-        if !s.trash.works_here() && !ids.iter().all(|id| is_network_photo(s, *id)) {
+        if !s.trash.works_here() {
             return Err(bad(c, "moving files to the Trash is not available here yet: nothing was changed"));
         }
         if ids.is_empty() {
@@ -301,7 +294,7 @@ impl TrashPlan {
         if let Some(gone) = ids.iter().find(|id| s.catalog.photo(**id).is_none()) {
             return Err(bad(c, format!("no such photo {}", gone.0)));
         }
-        // Each photo once. A Windows network original can also be selected in Local.
+        // Each photo once, even if its ID was specified more than once.
         let mut named_ids: Vec<PhotoId> = Vec::new();
         let mut once: HashSet<PhotoId> = HashSet::new();
         let mut browsed = 0usize;
@@ -529,10 +522,11 @@ impl TrashPlan {
             left: HashMap::new(),
             broke_off: 0,
         };
-        for g in &w.gone {
+        let with_sidecars = if bin.take_sidecars() { w.gone.as_slice() } else { &[] };
+        for g in with_sidecars {
             *sidecars.per_folder.entry(g.folder.clone()).or_default() += 1;
         }
-        for g in &w.gone {
+        for g in with_sidecars {
             let mut found = Vec::new();
             if crate::guard::catch(WHAT, || sidecars.of(g, &mut found)).is_err() {
                 // (the lookup broke off: at least one sidecar may be left)

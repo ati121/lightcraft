@@ -664,7 +664,7 @@ fn live_label(app: &LightcraftApp, id: &str, label: &str) -> String {
         "edit.redo" => {
             app.session.redo.last().map(|e| crate::i18n::tr_format!("Redo {}", crate::i18n::tr(&e.label))).unwrap_or_else(|| "Redo".into())
         }
-        "photo.delete" if crate::menus::network_selection(app) => "Delete NAS Originals".into(),
+        "photo.delete" if crate::menus::recycle_originals_enabled(app) => "Move Originals to Recycle Bin".into(),
         "photo.delete" if n > 1 => crate::i18n::tr_format!("Delete {n} Photos", n = n),
         "photo.virtualCopy" if n > 1 => crate::i18n::tr_format!("Create {n} Virtual Copies", n = n),
         "dialog.rename" if n > 1 => crate::i18n::tr_format!("Rename {n} Photos…", n = n),
@@ -1110,9 +1110,13 @@ fn node(app: &LightcraftApp, e: &MenuEntry) -> MenuNode {
     let delete_key = crate::shortcuts::shortcut_of(&app.ui.settings.keymap, "photo.delete");
     let shortcut = match e.id.as_str() {
         "view.photoGrid" | "view.squareGrid" => shortcut.or_else(|| crate::shortcuts::shortcut_of(&app.ui.settings.keymap, "view.gridToggle")),
-        "album.removePhotos" if !crate::menus::network_selection(app) => delete_key,
+        "album.removePhotos" if !crate::menus::recycle_originals_enabled(app) => delete_key,
         "photo.deletePermanently" if crate::shortcuts::delete_key_deletes_permanently(app) => shortcut.or(delete_key),
-        "photo.delete" if matches!(app.session.source, lightcraft_engine::LibrarySource::Album(_)) && !crate::menus::network_selection(app) => None,
+        "photo.delete"
+            if matches!(app.session.source, lightcraft_engine::LibrarySource::Album(_)) && !crate::menus::recycle_originals_enabled(app) =>
+        {
+            None
+        }
         // a key the Map view uses for its own command (Cmd+1: a map style) isn't this item's there
         _ if shortcut.is_some_and(|sc| crate::shortcuts::map_view_takes(app, &e.id, sc)) => None,
         _ => shortcut,
@@ -1260,7 +1264,7 @@ pub fn run_item(app: &mut LightcraftApp, id: &str, params: Value) -> Result<Valu
         crate::panels::compare::target_active(app, &mut params);
     }
     if id == "photo.delete" {
-        if let Some(result) = crate::menus::delete_network_files(app, &params) {
+        if let Some(result) = crate::menus::recycle_originals(app, &params) {
             return result;
         }
         if crate::menus::confirm_delete(app) {
