@@ -34,6 +34,7 @@ const ZOOM_MENU: &[(&str, Zoom)] = &[
     ("50%", Zoom::Percent(50.0)),
     ("100%", Zoom::Percent(100.0)),
     ("200%", Zoom::Percent(200.0)),
+    ("300%", Zoom::Percent(300.0)),
     ("400%", Zoom::Percent(400.0)),
     ("800%", Zoom::Percent(800.0)),
     ("1600%", Zoom::Percent(1600.0)),
@@ -343,9 +344,17 @@ fn right_side(app: &mut LightcraftApp, ui: &mut egui::Ui, full: Rect, compact_zo
         if !measuring(&child) {
             Menu::new(crate::i18n::tr("Zoom")).id_salt("zoom-menu").values().opened_by(&zr, Trigger::Click).show(&mut child, |ui, _| {
                 for &(label, z) in ZOOM_MENU {
+                    if app.ui.limited_zoom(z) != z || (z == Zoom::Percent(300.0) && app.ui.zoom_limit() == crate::state::MAX_ZOOM) {
+                        continue;
+                    }
                     if value_row(ui, ("zoom", label), crate::i18n::tr(label), app.ui.zoom == z) {
                         zoom_pick = Some(z);
                     }
+                }
+                #[cfg(windows)]
+                if app.ui.view == ViewMode::Detail {
+                    Divider::horizontal().show(ui);
+                    super::detail::ai_zoom_row(app, ui);
                 }
             });
         }
@@ -355,10 +364,12 @@ fn right_side(app: &mut LightcraftApp, ui: &mut egui::Ui, full: Rect, compact_zo
         }
         if !compact_zoom {
             child.add_space(gap.inline);
-            let cz = dropdown_face(&mut child, "clickZoom", &crate::i18n::tr_format!("Click {}:1", app.ui.click_zoom / 100));
+            let limit = app.ui.zoom_limit() as u32;
+            let current = app.ui.click_zoom.min(limit);
+            let cz = dropdown_face(&mut child, "clickZoom", &crate::i18n::tr_format!("Click {}:1", current / 100));
             let mut ratio = None;
             Menu::new(crate::i18n::tr("Click zoom")).id_salt("click-zoom-menu").values().opened_by(&cz, Trigger::Click).show(&mut child, |ui, _| {
-                ratio = click_zoom_rows(app.ui.click_zoom, ui);
+                ratio = click_zoom_rows(current, limit, ui);
             });
             if let Some(ratio) = ratio {
                 let _ = app.run("view.clickZoom", json!({"ratio": ratio}));
@@ -426,10 +437,10 @@ fn value_row(ui: &mut egui::Ui, salt: impl egui::AsIdSalt, caption: &str, checke
 }
 
 /// The click-zoom ratios as value rows; the command that sets the one that ran.
-fn click_zoom_rows(current: u32, ui: &mut egui::Ui) -> Option<serde_json::Value> {
+fn click_zoom_rows(current: u32, limit: u32, ui: &mut egui::Ui) -> Option<serde_json::Value> {
     let mut ran = None;
     for pct in crate::state::CLICK_ZOOMS {
-        if value_row(ui, ("click-zoom", pct), &format!("{}:1", pct / 100), current == pct) {
+        if pct <= limit && value_row(ui, ("click-zoom", pct), &format!("{}:1", pct / 100), current == pct) {
             ran = Some(json!({"ratio": pct / 100}));
         }
     }
@@ -548,9 +559,11 @@ fn view_menu(app: &mut LightcraftApp, ui: &mut egui::Ui, opener: &egui::Response
         Divider::horizontal().show(ui);
         Menu::submenu_row_enabled(ui, crate::i18n::tr("Sort"), enabled, |ui, _| sort_rows(app, ui, enabled, &mut pick));
         if compact_zoom && matches!(app.ui.view, ViewMode::Detail | ViewMode::Compare) {
-            let label = crate::i18n::tr_format!("Click {}:1", app.ui.click_zoom / 100);
+            let limit = app.ui.zoom_limit() as u32;
+            let current = app.ui.click_zoom.min(limit);
+            let label = crate::i18n::tr_format!("Click {}:1", current / 100);
             Menu::submenu_row_enabled(ui, label, enabled, |ui, _| {
-                if let Some(params) = click_zoom_rows(app.ui.click_zoom, ui) {
+                if let Some(params) = click_zoom_rows(current, limit, ui) {
                     pick = Some(("view.clickZoom", params));
                 }
             });

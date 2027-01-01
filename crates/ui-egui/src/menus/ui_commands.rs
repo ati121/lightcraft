@@ -132,6 +132,8 @@ pub const UI_COMMANDS: &[UiCommand] = &[
     ("view.showOriginal", "Show Original", Some("\\"), "View>Before/After"),
     ("view.zoomFit", "Zoom to Fit", Some("Cmd+0"), "View"),
     ("view.zoom100", "Zoom 100%", Some("Cmd+Alt+0"), "View"),
+    #[cfg(windows)]
+    ("view.aiZoom", "AI zoom preview", None, "View"),
     ("view.zoomToggle", "Toggle Zoom", Some("Z"), "View"),
     // the ratio a click (and Z / Space) zooms to
     ("view.clickZoom", "Click Zoom Ratio", None, ""),

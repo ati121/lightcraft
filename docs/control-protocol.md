@@ -240,6 +240,15 @@ scrolling pans in both axes and respects the operating system's scrolling direct
 These gestures work in Detail (including editing tools and full-screen preview), Compare and Reference
 views, and only apply over their image areas. Panning stops at the image edges.
 
+On Windows, `view.aiZoom {on?, maxScale?}` toggles or sets AI zoom preview and returns `{on, maxScale}`.
+It defaults to off. Selecting a limit of 2, 3 or 4 (default 4) enables the preview unless `on` is false.
+In Detail, explicit zoom above 100% enhances the visible area after navigation settles, up to that limit.
+`ui.inspect` reports `loupe.aiZoom` as `idle`, `pending`, `ready` or `failed`. For a separate, one-time
+file enlargement, pass `aiUpscale` (2, 3 or 4) to `app.export` with 8-bit sRGB, HDR off and no other resize.
+Both use the [Windows 20220424 engine](https://github.com/xinntao/Real-ESRGAN/releases/tag/v0.2.5.0).
+Place `realesrgan-ncnn-vulkan.exe` in `upscale/` by the app and the `realesrgan-x4plus.bin` and
+`realesrgan-x4plus.param` files in `upscale/models/`. The engine runs locally and requires Vulkan.
+
 `view.compositionGrid` toggles the rule-of-thirds guides in single-photo Detail and Survey.
 Pass `{"on": true}` or `{"on": false}` to set the switch explicitly. The result reports `on`.
 The guides follow the displayed photo and stay off in Crop. They last for the current session

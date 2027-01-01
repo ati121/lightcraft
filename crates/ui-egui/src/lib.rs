@@ -103,6 +103,8 @@ pub use widgets::progress;
 pub use widgets::rating;
 pub use widgets::text_field;
 
+#[cfg(windows)]
+mod ai_zoom;
 mod app;
 mod auto_settings;
 mod caches;
@@ -423,6 +425,8 @@ pub struct LightcraftApp {
     pub region_before_view: Option<region::RegionView>,
     /// The loupe's render sizes while a pinch or two-finger scroll runs.
     pub(crate) size_hold: region::SizeHold,
+    #[cfg(windows)]
+    pub(crate) ai_zoom: ai_zoom::Preview,
     /// The size of a slider drag's whole-frame drafts (full size where they keep up, issue #330).
     pub(crate) drag_scale: region::DragScale,
     /// The last loupe view and frame edge whose window read exceeded the render limit. Main keeps

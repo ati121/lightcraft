@@ -66,6 +66,8 @@ fs4 = { workspace = true }
 dirs = { workspace = true }
 
 [target.'cfg(windows)'.dependencies]
+png = "0.18"
+tempfile = "3"
 winapi-util = { workspace = true }
 winsafe = { version = "0.0.29", features = ["kernel"] }
 

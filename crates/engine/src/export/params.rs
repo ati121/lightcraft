@@ -12,6 +12,7 @@ impl Default for ExportOptions {
             format: ExportFormat::Jpeg,
             quality: 90,
             resize: None,
+            ai_upscale: None,
             ppi: 240,
             limit_kb: None,
             sharpen: SharpenFor::None,
@@ -51,6 +52,7 @@ pub const OPTION_PARAMS: &[&str] = &[
     "format",
     "quality",
     "resize",
+    "aiUpscale",
     "longEdge",
     "shortEdge",
     "width",
@@ -304,6 +306,9 @@ impl ExportOptions {
                         return Err(bad(format!("`{k}` must be 8, 10, 16 or 32")));
                     }
                 }
+                "aiUpscale" => {
+                    int(k, v, 2, 4)?;
+                }
                 "longEdge" | "shortEdge" | "width" | "height" | "megapixels" | "percent" => {
                     num(k, v, 0.0, 1.0e9)?;
                 }
@@ -364,6 +369,12 @@ impl ExportOptions {
                 }
                 _ => return Err(bad(unknown_key("parameter", k, &known))),
             }
+        }
+        if let Some(format) = format
+            && obj.get("aiUpscale").is_some_and(|v| !v.is_null())
+        {
+            let options = Self { format, ..Self::from_json(p) };
+            options.validate_upscale().map_err(|why| crate::cmd::bad(cmd, why))?;
         }
         // A rendered file with metadata off can still show a creator or copyright in
         // its watermark. Original and DNG exports always write an XMP packet.
@@ -501,6 +512,7 @@ impl ExportOptions {
             format: s("format").and_then(ExportFormat::parse).unwrap_or(d.format),
             quality: u("quality").map_or(d.quality, |q| q.clamp(1, 100) as u8),
             resize: Self::resize_from_json(p),
+            ai_upscale: u("aiUpscale").filter(|v| (2..=4).contains(v)).map(|v| v as u8),
             ppi: u("ppi").filter(|v| *v > 0).map_or(d.ppi, |v| v.min(u16::MAX as u64) as u16),
             limit_kb: u("limitKb").filter(|v| *v > 0).map(|v| v.min(u32::MAX as u64) as u32),
             sharpen: s("sharpen").and_then(SharpenFor::parse).unwrap_or(d.sharpen),
@@ -644,6 +656,26 @@ impl ExportOptions {
             None => serde_json::json!({}),
             Some(r) => serde_json::json!({"resize": r, "dontEnlarge": r.dont_enlarge}),
         }
+    }
+
+    /// The photo model accepts display-referred sRGB pixels only.
+    pub fn supports_upscale(&self) -> bool {
+        cfg!(windows)
+            && self.format.is_rendered()
+            && !self.hdr_output()
+            && self.effective_depth() == OutputDepth::U8
+            && self.effective_space() == OutputSpace::Srgb
+    }
+
+    pub(super) fn validate_upscale(&self) -> Result<(), &'static str> {
+        let Some(scale) = self.ai_upscale else { return Ok(()) };
+        if !self.supports_upscale() {
+            return Err("AI upscaling requires an 8-bit sRGB photo export on Windows with HDR off.");
+        }
+        if !(2..=4).contains(&scale) || self.resize.is_some() {
+            return Err("Choose 2×, 3× or 4× AI upscaling without another resize.");
+        }
+        Ok(())
     }
 
     /// The sample format the file is written with (unsupported requests fall back to the closest).

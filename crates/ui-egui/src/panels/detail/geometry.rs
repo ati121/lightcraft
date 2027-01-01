@@ -230,8 +230,12 @@ pub(crate) fn navigate_gesture(app: &mut LightcraftApp, ui: &mut egui::Ui, resp:
     let mut zoom = app.ui.zoom;
     let size = if factor != 1.0 {
         // Start at the displayed scale (including Fit/Fill and an interrupted click animation).
-        let pct = (img.width() * ppp * 100.0 / native[0].max(1) as f32 * factor).clamp(fit_pct.min(crate::state::MAX_ZOOM), crate::state::MAX_ZOOM);
-        zoom = if pct <= fit_pct { Zoom::Fit } else { Zoom::Percent(pct) };
+        let limit = app.ui.zoom_limit();
+        // On tiny photos Fit can already be larger than the selected AI limit.
+        let tiny = limit < crate::state::MAX_ZOOM && fit_pct >= limit;
+        let lower = if tiny { 100.0 } else { fit_pct.min(limit) };
+        let pct = (img.width() * ppp * 100.0 / native[0].max(1) as f32 * factor).clamp(lower, limit);
+        zoom = if !tiny && pct <= fit_pct { Zoom::Fit } else { Zoom::Percent(pct) };
         fit_rect(area, aspect, zoom, native, ppp, (0.5, 0.5)).size()
     } else {
         img.size()

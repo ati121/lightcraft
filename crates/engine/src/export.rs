@@ -20,6 +20,8 @@ mod options;
 mod params;
 mod place;
 mod prepare;
+#[cfg(windows)]
+pub mod upscale;
 mod watermark;
 
 #[cfg(test)]
@@ -63,6 +65,9 @@ pub struct ExportOptions {
     pub quality: u8,
     /// Output size (`None` = full size).
     pub resize: Option<Resize>,
+    /// Opt-in, relative to the edited native dimensions. Never combined with a resize.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub ai_upscale: Option<u8>,
     /// Print resolution written into the file (pixels per inch).
     pub ppi: u16,
     /// JPEG only: largest quality whose file fits in this many KB.

@@ -57,6 +57,8 @@ impl Session {
         // a preset saved by another version may hold keys this one doesn't know: not the caller's typo
         let mut out = crate::export::ExportOptions::known_keys(&preset.params);
         if let (Some(o), Some(own)) = (out.as_object_mut(), p.as_object()) {
+            // Only an explicit request for this export may launch the external model.
+            o.remove("aiUpscale");
             for (k, v) in own.iter().filter(|(k, _)| *k != "preset") {
                 o.insert(k.clone(), v.clone());
             }
@@ -75,7 +77,7 @@ fn list(s: &Session) -> Value {
 }
 
 /// Params that describe a destination or a selection, not the export settings.
-const NOT_SETTINGS: &[&str] = &["ids", "path", "dir", "preset"];
+const NOT_SETTINGS: &[&str] = &["ids", "path", "dir", "preset", "aiUpscale"];
 
 fn save(s: &mut Session, p: &Value) -> Result<Value> {
     const ID: &str = "export.savePreset";

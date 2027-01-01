@@ -1156,6 +1156,33 @@ fn params_round_trip() {
 }
 
 #[test]
+#[cfg(windows)]
+fn ai_upscale_uses_native_dimensions_and_rejects_ambiguous_options() {
+    let mut photo = named("crop.png");
+    photo.width = 401;
+    photo.height = 307;
+    let plain = ExportOptions::from_params(&json!({"format":"png"})).unwrap();
+    assert!(plain.to_json().get("aiUpscale").is_none());
+    let (w, h) = output_size(&photo, &plain);
+    for scale in 2..=4 {
+        let options = ExportOptions::from_params(&json!({"format":"png", "aiUpscale":scale})).unwrap();
+        assert_eq!(output_size(&photo, &options), (w * scale, h * scale));
+        assert_eq!(ExportOptions::from_params(&options.to_json()).unwrap(), options);
+    }
+    for params in [
+        json!({"aiUpscale": 5}),
+        json!({"aiUpscale": 1}),
+        json!({"aiUpscale": 2.5}),
+        json!({"aiUpscale": 2, "longEdge": 200}),
+        json!({"aiUpscale": 3, "format":"original"}),
+        json!({"aiUpscale": 4, "format":"png", "bitDepth":16}),
+        json!({"aiUpscale": 2, "hdr":true}),
+    ] {
+        assert!(ExportOptions::from_params(&params).is_err(), "{params}");
+    }
+}
+
+#[test]
 fn resize_modes() {
     let size = |p: serde_json::Value, w: f64, h: f64| ExportOptions::from_json(&p).resize.map(|r| r.apply(w, h));
     // a 6000 × 4000 landscape and a 4000 × 6000 portrait

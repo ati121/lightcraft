@@ -200,6 +200,7 @@ pub fn inspect(app: &LightcraftApp, ctx: &egui::Context) -> Value {
         "perf": {"viewFollowed": app.session.view_followed, "viewWorkedOut": app.session.view_worked_out, "frameMs": app.perf.frame_ms, "logicMs": app.perf.logic_ms, "updateMs": app.perf.update_ms, "maxUpdateMs": app.perf.max_update_ms, "fps": app.perf.fps, "lastRenderMs": app.renderer.last_main_ms, "renderQueue": app.renderer.queued(), "rendersInFlight": app.renderer.in_flight(), "pendingSlots": app.renderer.pending_slots(), "mergeRunning": app.merge.busy(), "lastMerge": app.merge.last_result, "rendersDone": app.renderer.completed, "thumbTextures": app.renderer.thumb_textures(), "thumbsMade": app.renderer.thumbs_made, "variantTextures": app.renderer.variant_textures(), "gpu": (lightcraft_engine::gpu::ready() && lightcraft_engine::gpu::available()).then(lightcraft_engine::gpu::adapter_name).flatten(), "gpuReason": lightcraft_engine::gpu::unavailable_reason(), "gpuFallback": lightcraft_engine::gpu::last_fallback(), "gpuWindowDevice": lightcraft_engine::gpu::on_window_device(), "screenTextures": app.renderer.has_screen_textures(), "mainOnGpu": app.renderer.textures.get(&crate::render::Slot::Main).is_some_and(|t| t.native.is_some()), "loupeSteps": app.loupe_timing.to_json(), "previewCache": preview_cache_json(app)},
         "loupe": app.loupe_shown.map(|(p, src)| json!({
             "photo": p.0,
+            "aiZoom": ai_zoom_status(app),
             "source": src,
             "pending": app.renderer.is_pending(crate::render::Slot::Main),
             // why its render failed (the loupe then shows a stand-in, or nothing, for good)
@@ -974,6 +975,7 @@ pub fn export_active(app: &mut LightcraftApp, p: &Value) -> Result<Value, String
     // remember for Export with Previous (and to prefill the dialog)
     let mut last = p.clone();
     if let Some(o) = last.as_object_mut() {
+        o.remove("aiUpscale");
         o.remove("ids");
         o.remove("path");
         o.insert("dir".into(), json!(dir));
@@ -981,6 +983,16 @@ pub fn export_active(app: &mut LightcraftApp, p: &Value) -> Result<Value, String
     app.session.last_export = Some(last);
     let _ = app.session.save_prefs();
     Ok(out)
+}
+
+#[cfg(windows)]
+fn ai_zoom_status(app: &LightcraftApp) -> &'static str {
+    app.ai_zoom.status()
+}
+
+#[cfg(not(windows))]
+fn ai_zoom_status(_: &LightcraftApp) -> &'static str {
+    "unavailable"
 }
 
 /// The largest coordinate or offset a gesture takes, in points (far past any screen).

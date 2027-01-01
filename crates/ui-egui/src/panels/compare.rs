@@ -578,6 +578,10 @@ fn draw_window(p: &egui::Painter, app: &LightcraftApp, pane: u8, id: PhotoId, lo
 pub fn prepare(app: &mut LightcraftApp) {
     let shown = if app.ui.view == ViewMode::Detail { app.session.active() } else { None };
     app.session.media.set_on_screen(shown);
+    #[cfg(windows)]
+    if shown.is_none() || !app.ui.settings.ai_zoom {
+        app.ai_zoom.clear();
+    }
     if app.ui.view != ViewMode::Detail {
         app.region_view = None;
         app.region_before_view = None;

@@ -33,7 +33,10 @@ pub fn output_size(p: &lightcraft_catalog::Photo, o: &ExportOptions) -> (usize, 
     let (w, h) = (w.round().max(1.0), h.round().max(1.0));
     match &o.resize {
         Some(r) => r.apply(w, h),
-        None => (w as usize, h as usize),
+        None => {
+            let scale = usize::from(o.ai_upscale.unwrap_or(1));
+            ((w as usize).saturating_mul(scale), (h as usize).saturating_mul(scale))
+        }
     }
 }
 
@@ -87,13 +90,22 @@ impl RenderWork {
         let result = job.run_staged(before_develop);
         let r = result.rendered?;
         let gpu_fallback = result.gpu_fallback;
-        let (width, height) = if deep_only {
-            let deep = r.deep.as_ref().ok_or("the export render has no high-bit-depth samples")?;
-            (deep.width, deep.height)
-        } else {
-            (r.image.width, r.image.height)
-        };
         Ok(move || {
+            // Return the render slot to the batch before waiting for the external model.
+            #[cfg(windows)]
+            let r = {
+                let mut rendered = r;
+                if let Some(scale) = opts.ai_upscale {
+                    rendered.image = super::upscale::enhance(&rendered.image, scale, &std::sync::atomic::AtomicBool::new(false))?;
+                }
+                rendered
+            };
+            let (width, height) = if deep_only {
+                let deep = r.deep.as_ref().ok_or("the export render has no high-bit-depth samples")?;
+                (deep.width, deep.height)
+            } else {
+                (r.image.width, r.image.height)
+            };
             let (bytes, limit_quality) = match hdr_job {
                 Some(hj) => {
                     let hr = hj.run().rendered?;
@@ -293,6 +305,7 @@ fn prepare_guarded(
     now: Option<chrono::NaiveDateTime>,
     album: Option<&str>,
 ) -> Result<PreparedExport, String> {
+    o.validate_upscale()?;
     let p = session.catalog.photo(id).ok_or("no such photo")?;
     let file_name = o.file_name_for(p, seq);
     let source_dir = original_folder(&p.source);
@@ -333,10 +346,15 @@ fn prepare_guarded(
             wm.expand_text(p, opts.rights.as_deref());
         }
         let gain_map = o.hdr_output() && o.format == ExportFormat::Jpeg;
-        let mut job = session.export_job(id, w, h, o.effective_space(), o.effective_depth())?;
+        if o.ai_upscale.is_some() && w.saturating_mul(h) > super::MAX_ENLARGED_PIXELS as usize {
+            return Err("AI output exceeds 512 megapixels. Choose a smaller scale or crop the photo.".into());
+        }
+        let scale = usize::from(o.ai_upscale.unwrap_or(1));
+        let render_size = (w / scale, h / scale);
+        let mut job = session.export_job(id, render_size.0, render_size.1, o.effective_space(), o.effective_depth())?;
         job.request.exact_size = true;
         job.key ^= 0x86e2_fadc_0917_b435;
-        let spot_copies = session.catalog.photo(id).map_or(0, |p| spot_snapshot_bytes(p, &job.settings, job.request.apply_crop, (w, h)));
+        let spot_copies = session.catalog.photo(id).map_or(0, |p| spot_snapshot_bytes(p, &job.settings, job.request.apply_crop, render_size));
         let weight = render_weight(full_px, long, job.level, w.saturating_mul(h)).saturating_add(spot_copies);
         if let Some(why) = too_big_for_memory((w, h), native_px, weight, crate::memory::total_ram()) {
             return Err(format!("{label}: {why}"));

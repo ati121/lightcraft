@@ -232,6 +232,11 @@ pub struct AppSettings {
     /// View ▸ Loupe Overlay ▸ Zoom to Focus Point: Toggle Zoom (Z) centres the zoomed view on the camera's focus point
     /// when the photo has one (`view.zoomToFocus`).
     pub zoom_to_focus: bool,
+    /// Enhance the visible area of a magnified photo, independently of file export.
+    #[serde(default)]
+    pub ai_zoom: bool,
+    /// Maximum preview magnification in multiples of the original pixel size.
+    pub ai_zoom_max: u8,
     /// View ▸ Loupe Overlay ▸ View Options…: the lines the loupe's info overlay shows in Info 1 and Info 2.
     #[serde(deserialize_with = "lenient")]
     pub loupe_info: LoupeInfo,
@@ -330,6 +335,8 @@ impl Default for AppSettings {
             keyword_chips: KeywordChips::default(),
             focus_point: false,
             zoom_to_focus: true,
+            ai_zoom: false,
+            ai_zoom_max: 4,
             loupe_info: LoupeInfo::default(),
             crop_interaction_style: "photoshop".to_string(),
             film_format: "auto".to_string(),

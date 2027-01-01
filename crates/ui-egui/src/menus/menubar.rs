@@ -257,6 +257,10 @@ const LAYOUT: &[(&str, &[&str])] = &[
             "view.zoomToggle",
             "view.zoomFit",
             "view.zoom100",
+            #[cfg(windows)]
+            "view.aiZoom",
+            #[cfg(windows)]
+            "@AI preview limit",
             "---",
             "view.clipping",
             "view.visualizeHdr",
@@ -601,6 +605,8 @@ pub fn checked(app: &LightcraftApp, id: &str) -> Option<bool> {
         "view.faceBoxes" => Some(u.face_boxes),
         "view.focusPoint" => Some(u.settings.focus_point),
         "view.zoomToFocus" => Some(u.settings.zoom_to_focus),
+        #[cfg(windows)]
+        "view.aiZoom" => Some(u.settings.ai_zoom),
         "view.filmstrip" => Some(u.filmstrip),
         "view.frameRate" => Some(u.frame_rate),
         "view.histogram" => Some(u.histogram),
@@ -837,6 +843,11 @@ pub(crate) fn expanded(app: &LightcraftApp, name: &str) -> Option<Vec<MenuNode>>
             }
             v
         }
+        #[cfg(windows)]
+        "AI preview limit" => crate::ai_zoom::LIMITS
+            .into_iter()
+            .map(|(scale, label)| item("view.aiZoom", json!({"maxScale":scale}), label, None, true, Some(app.ui.settings.ai_zoom_max == scale)))
+            .collect(),
         "Loupe Overlay" => {
             // Lightroom Classic's View ▸ Loupe Overlay ▸ Layout Image: choose the graphic, show it,
             // and how opaque it is and how dark the photo is outside it

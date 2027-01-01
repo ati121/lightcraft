@@ -222,6 +222,7 @@ pub fn show(app: &mut LightcraftApp, ui: &mut egui::Ui) {
     let ppp = ui.ctx().pixels_per_point();
     let area = canvas.shrink(loupe_margin(fullscreen, crop_tool));
     let native = output_px(&frame);
+    app.ui.zoom = app.ui.limited_zoom(app.ui.zoom);
     let texture_side = texture_side(ui.ctx());
     // two views (before, after): side by side or stacked
     let split = matches!(app.ui.before_after, BeforeAfter::SideBySide | BeforeAfter::TopBottom);
@@ -235,7 +236,16 @@ pub fn show(app: &mut LightcraftApp, ui: &mut egui::Ui) {
     let display_aspect = visible_texture_aspect.filter(|a| !crop_tool && (a / aspect - 1.0).abs() > 0.02).unwrap_or(aspect);
     let resp = ui.interact(canvas, egui::Id::unique("loupe"), Sense::click_and_drag());
     announce_photo(app, &resp, &photo);
-    let mut target_rect = fit_rect(main_area, display_aspect, app.ui.zoom, native, ppp, app.ui.pan);
+    let limit = app.ui.zoom_limit();
+    let loupe_rect = |zoom, pan| {
+        let rect = fit_rect(main_area, display_aspect, zoom, native, ppp, pan);
+        if limit < crate::state::MAX_ZOOM && !matches!(zoom, Zoom::Percent(_)) && rect.width() * ppp > native[0] as f32 * limit / 100.0 {
+            fit_rect(main_area, display_aspect, Zoom::Percent(limit), native, ppp, pan)
+        } else {
+            rect
+        }
+    };
+    let mut target_rect = loupe_rect(app.ui.zoom, app.ui.pan);
     let mut img_rect = animated_rect(ui.ctx(), &mut app.ui.zoom_anim, target_rect);
     let in_pane = |pane: Rect, image: Rect| image.translate(pane.center() - main_area.center());
     brush_wheel(app, ui, &resp, right);
@@ -244,7 +254,7 @@ pub fn show(app: &mut LightcraftApp, ui: &mut egui::Ui) {
         navigate_gesture(app, ui, &resp, view_area, view_img, native) || middle_pan(app, ui, &resp, view_area, view_img)
     });
     if navigating {
-        target_rect = fit_rect(main_area, display_aspect, app.ui.zoom, native, ppp, app.ui.pan);
+        target_rect = loupe_rect(app.ui.zoom, app.ui.pan);
         img_rect = target_rect;
     }
     let before_img = in_pane(areas[0], img_rect);
@@ -341,10 +351,19 @@ pub fn show(app: &mut LightcraftApp, ui: &mut egui::Ui) {
         Vec::new()
     };
     let windows = request_windows(app, ui.ctx(), &window_ctx, window_views);
-    for slot in [Slot::Main, Slot::Before, Slot::Region, Slot::RegionBefore, Slot::Hover] {
-        app.renderer.set_texture_zoom(slot, app.ui.zoom);
-    }
     let single = hover_key.is_none() && !split && !show_before && !split_view && !interacting;
+    let enhancing = cfg!(windows)
+        && app.ui.settings.ai_zoom
+        && single
+        && !crop_tool
+        && !app.ui.soft_proof
+        && windowable_view
+        && matches!(overlay, lightcraft_pipeline::Overlay::None)
+        && matches!(app.ui.zoom, Zoom::Percent(p) if p > 100.0);
+    for slot in [Slot::Main, Slot::Before, Slot::Region, Slot::RegionBefore, Slot::Hover] {
+        // Keep scrolling smooth until the enhanced window arrives.
+        app.renderer.set_texture_zoom(slot, if enhancing { Zoom::Fit } else { app.ui.zoom });
+    }
     let camera_full = request_camera_full(app, &photo, single && !windows.is_empty(), native_long.min(texture_side), !crop_tool, overlay);
     if let Some(ready) = plan_neighbours(app, ui.ctx(), &ask, &photo, want.max(8), settling) {
         prefetch_neighbours(app, main_area, ppp, texture_side, !crop_tool, ready);
@@ -409,6 +428,13 @@ pub fn show(app: &mut LightcraftApp, ui: &mut egui::Ui) {
     // frame (clipped to their pane, or their side of the line).
     let drawn = draw_windows(app, &p, &window_ctx, &windows, [canvas, img_rect], (show_before, split));
     let shown = shown_after_windows(shown, camera_drawn.is_some(), drawn);
+    #[cfg(windows)]
+    if enhancing && shown != "none" {
+        let moving = holding || settling || resp.dragged() || app.ui.zoom_anim;
+        crate::ai_zoom::draw(app, &p, id, native, img_rect, moving);
+    } else {
+        app.ai_zoom.clear();
+    }
     let grid = app.ui.composition_grid && !crop_tool && !split && !split_view && shown != "none";
     let grid_rect = grid.then(|| {
         // A whole-frame stand-in can have a different aspect. Window renders and the full-size
@@ -458,10 +484,19 @@ pub fn show(app: &mut LightcraftApp, ui: &mut egui::Ui) {
     // the render failed while a stand-in is up: what is on screen is all there will be (also while
     // a library change retries it)
     let failed = failed_render(app, id, !rendering && (!show_before || split), shown);
-    if rendering || failed.is_some() || crate::thumb::offline_original(app, &photo).is_some() {
+    let show_status = rendering || failed.is_some() || crate::thumb::offline_original(app, &photo).is_some();
+    if show_status {
         let over = if crop_tool { canvas } else { img_rect.intersect(if split { main_area } else { canvas }) };
         let over = if over.is_positive() { over } else { canvas };
         status_pill(ui, app, &photo, [canvas, over], nav, failed);
+    }
+    #[cfg(windows)]
+    if !show_status && let Some((message, caution)) = app.ai_zoom.message() {
+        let text = crate::i18n::tr(message);
+        let rect = info::loupe_pill(ui, canvas, img_rect.intersect(canvas), nav, "loupe:aiZoom", text, caution);
+        let response = ui.interact(rect, egui::Id::unique("ai-zoom-status"), Sense::hover());
+        crate::widgets::announce(&response, text.to_owned());
+        crate::widgets::announce_live(&response);
     }
     if !fullscreen {
         photo.preview_only.as_deref().inspect(|why| preview_only_pill(ui, canvas, why));
@@ -524,6 +559,33 @@ fn crop_display(app: &mut LightcraftApp, d: &DevelopSettings, map: &CanvasMap, c
     (true, pan, angle)
 }
 
+#[cfg(windows)]
+pub(super) fn ai_zoom_row(app: &mut LightcraftApp, ui: &mut egui::Ui) {
+    use craft::ui::contract::{Props as _, Show as _};
+    use craft::ui::menu::{Menu, MenuItem};
+    let row = MenuItem::new(crate::i18n::tr("AI zoom preview")).id_salt("aiZoom").check(app.ui.settings.ai_zoom).show(ui);
+    if !craft::ui::runtime::measure::active(ui.ctx()) {
+        crate::widgets::register_response("menu:aiZoom", row.response.rect, &row.response);
+        if row.ran {
+            let _ = app.run("view.aiZoom", json!({}));
+        }
+    }
+    let limits = Menu::submenu_row(ui, crate::i18n::tr("AI preview limit"), |ui, _| {
+        for (scale, label) in crate::ai_zoom::LIMITS {
+            let option = MenuItem::new(crate::i18n::tr(label)).id_salt(("aiZoomMax", scale)).check(app.ui.settings.ai_zoom_max == scale).show(ui);
+            if !craft::ui::runtime::measure::active(ui.ctx()) {
+                crate::widgets::register_response(format!("menu:aiZoomMax:{scale}"), option.response.rect, &option.response);
+                if option.ran {
+                    let _ = app.run("view.aiZoom", json!({"maxScale": scale}));
+                }
+            }
+        }
+    });
+    if !craft::ui::runtime::measure::active(ui.ctx()) {
+        crate::widgets::register_response("menu:aiZoomMax", limits.response.rect, &limits.response);
+    }
+}
+
 /// The loupe's right-click menu: zoom commands and the grid's photo menu.
 fn loupe_context_menu(app: &mut LightcraftApp, ui: &mut egui::Ui, resp: &egui::Response, id: PhotoId) {
     use craft::ui::contract::Show as _;
@@ -536,6 +598,8 @@ fn loupe_context_menu(app: &mut LightcraftApp, ui: &mut egui::Ui, resp: &egui::R
                     }
                 }
             });
+            #[cfg(windows)]
+            ai_zoom_row(app, ui);
             craft::ui::display::Divider::horizontal().show(ui);
         });
     });
@@ -1431,7 +1495,7 @@ fn loupe_request_job(
 }
 
 /// The after image, its zoomed windows and the scopes must agree on what the eyes hide.
-pub(super) fn view_edits(app: &LightcraftApp, job: lightcraft_engine::media::RenderJob) -> lightcraft_engine::media::RenderJob {
+pub(crate) fn view_edits(app: &LightcraftApp, job: lightcraft_engine::media::RenderJob) -> lightcraft_engine::media::RenderJob {
     let id = job.photo;
     let job = job.with_hidden_grading(app.ui.grading_hidden_for(id));
     if Some(id) == app.session.active() && app.mask_effects_hidden() { job.without_masks() } else { job }
@@ -2000,7 +2064,7 @@ pub(crate) fn click_zoom_and_pan(app: &mut LightcraftApp, resp: &egui::Response,
             let v = ((q.y - img.top()) / img.height()).clamp(0.0, 1.0);
             app.ui.pan = (u, v);
         }
-        app.ui.zoom = if matches!(app.ui.zoom, Zoom::Fit) { Zoom::Percent(app.ui.click_zoom as f32) } else { Zoom::Fit };
+        app.ui.zoom = if matches!(app.ui.zoom, Zoom::Fit) { app.ui.limited_zoom(Zoom::Percent(app.ui.click_zoom as f32)) } else { Zoom::Fit };
         app.ui.zoom_anim = true;
     } else if resp.clicked() && zoomed {
         app.ui.zoom = Zoom::Fit;

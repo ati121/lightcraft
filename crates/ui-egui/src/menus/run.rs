@@ -1347,7 +1347,7 @@ fn ui_commands_4(app: &mut LightcraftApp, _ctx: &egui::Context, id: &str, p: &Va
             // the same ratio a click on the photo zooms to; zooming in centres on the camera's focus
             // point when the photo has one (View ▸ Loupe Overlay ▸ Zoom to Focus Point)
             let zoom_in = app.ui.zoom == Zoom::Fit;
-            app.ui.zoom = if zoom_in { Zoom::Percent(app.ui.click_zoom as f32) } else { Zoom::Fit };
+            app.ui.zoom = if zoom_in { app.ui.limited_zoom(Zoom::Percent(app.ui.click_zoom as f32)) } else { Zoom::Fit };
             app.ui.zoom_anim = true;
             if zoom_in
                 && app.ui.settings.zoom_to_focus
@@ -1388,7 +1388,7 @@ fn ui_commands_5(app: &mut LightcraftApp, ctx: &egui::Context, id: &str, p: &Val
             } else {
                 steps.iter().rev().find(|s| **s < cur).copied().unwrap_or(0.0)
             };
-            app.ui.zoom = if next == 0.0 { Zoom::Fit } else { Zoom::Percent(next) };
+            app.ui.zoom = if next == 0.0 { Zoom::Fit } else { app.ui.limited_zoom(Zoom::Percent(next)) };
             Ok(Value::Null)
         }
         "view.thumbSizeUp" | "view.thumbSizeDown" => {
@@ -1432,11 +1432,28 @@ fn ui_commands_5(app: &mut LightcraftApp, ctx: &egui::Context, id: &str, p: &Val
                 },
                 None => app.ui.pan,
             };
+            let zoom = app.ui.limited_zoom(zoom);
             app.ui.zoom = zoom;
             app.ui.pan = pan;
             app.ui.zoom_anim = false;
             Ok(json!({"zoom": zoom, "pan": pan}))
         }
+        #[cfg(windows)]
+        "view.aiZoom" => bool_param(id, p, "on").and_then(|on| {
+            let max = match p.get("maxScale") {
+                Some(v) => v.as_u64().filter(|v| (2..=4).contains(v)).ok_or("view.aiZoom: maxScale must be 2, 3 or 4")? as u8,
+                None => app.ui.settings.ai_zoom_max.clamp(2, 4),
+            };
+            let on = on.unwrap_or(p.get("maxScale").is_some() || !app.ui.settings.ai_zoom);
+            app.ui.settings.ai_zoom = on;
+            app.ui.settings.ai_zoom_max = max;
+            app.ui.zoom = app.ui.limited_zoom(app.ui.zoom);
+            if !on {
+                app.ai_zoom.clear();
+            }
+            app.toast(ctx, crate::i18n::tr(if on { "AI preview on · zoom past 100%" } else { "AI zoom preview off" }));
+            Ok(json!({"on": on, "maxScale": max}))
+        }),
         "view.clipping" => {
             app.ui.show_clipping = !app.ui.show_clipping;
             Ok(Value::Null)
@@ -2259,6 +2276,7 @@ fn open_export_dialog(app: &mut LightcraftApp, prev: &Value, dir: String, photos
     let mut opts = lightcraft_engine::export::ExportOptions::from_json(&lightcraft_engine::export::ExportOptions::known_keys_only(prev));
     // The dialog has no rights field, so a previous automation override must stay out of it.
     opts.rights = None;
+    opts.ai_upscale = None;
     // No previous export: 2048 px long edge. A previous full-size export keeps full size.
     let full_size = opts.resize.is_none() && lightcraft_engine::export::ExportOptions::has_size_param(prev);
     let resize = opts.resize.unwrap_or_default();

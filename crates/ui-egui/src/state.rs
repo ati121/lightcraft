@@ -949,6 +949,21 @@ pub struct UiState {
 pub const TOGGLE_HISTORY: usize = 16;
 
 impl UiState {
+    pub(crate) fn zoom_limit(&self) -> f32 {
+        if cfg!(windows) && self.view == ViewMode::Detail && self.settings.ai_zoom {
+            100.0 * f32::from(self.settings.ai_zoom_max.clamp(2, 4))
+        } else {
+            MAX_ZOOM
+        }
+    }
+
+    pub(crate) fn limited_zoom(&self, zoom: Zoom) -> Zoom {
+        match zoom {
+            Zoom::Percent(p) if p > self.zoom_limit() => Zoom::Percent(self.zoom_limit()),
+            other => other,
+        }
+    }
+
     pub(crate) fn lens_lookup_queue(&mut self, library: u64) -> &mut Vec<lightcraft_catalog::PhotoId> {
         if self.lens_lookup_library != Some(library) {
             self.lens_lookup_ids.clear();

@@ -190,14 +190,42 @@ pub(super) fn body(app: &mut LightcraftApp, ui: &mut egui::Ui, t: &Tokens, dlg: 
     export_format_rows(ui, t, opts);
     export_color_rows(ui, t, opts);
     export_quality_rows(ui, t, opts, limit_kb);
+    if !opts.supports_upscale() {
+        opts.ai_upscale = None;
+    }
     if opts.format.is_rendered() {
-        export_size(ui, full_size, resize, &mut opts.ppi);
+        #[cfg(windows)]
+        {
+            let mut enabled = opts.ai_upscale.is_some();
+            let supported = opts.supports_upscale();
+            ui.add_enabled_ui(supported, |ui| {
+                check(ui, "check:exportAiUpscale", "AI upscale on export", &mut enabled);
+            })
+            .response
+            .on_disabled_hover_text(crate::i18n::tr("Choose 8-bit sRGB and turn off HDR to use AI upscaling."));
+            opts.ai_upscale = enabled.then_some(opts.ai_upscale.unwrap_or(2));
+        }
+        let output = if let Some(scale) = &mut opts.ai_upscale {
+            choice_combo(ui, "Upscale by", "exportAiScale", &[(2, "2×", "2"), (3, "3×", "3"), (4, "4×", "4")], scale);
+            super::print_resolution(ui, &mut opts.ppi);
+            Some(Resize {
+                mode: lightcraft_engine::export::ResizeMode::Percent,
+                value: f32::from(*scale) * 100.0,
+                dont_enlarge: false,
+                ..Default::default()
+            })
+        } else {
+            export_size(ui, full_size, resize, &mut opts.ppi);
+            (!*full_size).then_some(*resize)
+        };
         let held = photos.as_ref().map(|(_, ids)| ids.as_slice());
-        if opts.format == lightcraft_engine::export::ExportFormat::Jpeg && *limit_kb > 0 && size_limit_tight(app, held, *full_size, resize, *limit_kb)
+        if opts.format == lightcraft_engine::export::ExportFormat::Jpeg
+            && *limit_kb > 0
+            && size_limit_tight(app, held, output.is_none(), output.as_ref().unwrap_or(resize), *limit_kb)
         {
             export_limit_warning(ui, t);
         }
-        export_output_rows(app, ui, opts, (!*full_size).then_some(*resize), held);
+        export_output_rows(app, ui, opts, output, held);
     } else {
         // an original, or a DNG of it, still leaves its location out when this is on (and is refused
         // when its file holds one): the setting stays in view, so it can be seen and turned off
@@ -253,6 +281,7 @@ fn export_preset_row(
             *resize = o.resize.unwrap_or_default();
             *limit_kb = o.limit_kb.unwrap_or(0);
             *opts = o;
+            opts.ai_upscale = None;
         }
     });
 }
@@ -811,7 +840,8 @@ fn export_save_preset_row(
         trailing_button_row(ui, |ui| {
             let named = !preset_name.trim().is_empty();
             if button(ui, "exportSavePreset", "Save", named) {
-                let params = export_dialog_params(opts, full_size, resize, limit_kb);
+                let preset = ExportOptions { ai_upscale: None, ..opts.clone() };
+                let params = export_dialog_params(&preset, full_size, resize, limit_kb);
                 match app.run("export.savePreset", json!({"name": preset_name.trim(), "params": params})) {
                     Ok(_) => {
                         app.toast(ui.ctx(), crate::i18n::tr_format!("Saved export preset “{}”", preset_name.trim()));
