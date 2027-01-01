@@ -1,4 +1,4 @@
-//! Optional Windows photo super-resolution. Only rendered pixels cross the process boundary.
+//! Windows photo super-resolution. Natural mode stays in memory, detail mode runs Real-ESRGAN.
 use std::fs::File;
 use std::io::{BufReader, BufWriter};
 use std::os::windows::process::CommandExt;
@@ -8,6 +8,7 @@ use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
+use lightcraft_gpu::fsrcnn;
 use lightcraft_raster::resample::{Filter, downsample_rows, resize};
 use lightcraft_raster::{Image, Rgba8};
 
@@ -16,9 +17,8 @@ const MISSING: &str = "Install the verified AI engine and photo model in the ups
 const FAILED: &str = "AI upscaling failed. Check the Vulkan driver and available disk space.";
 const INVALID: &str = "The AI engine returned an invalid image.";
 const CANCELLED: &str = "AI upscaling cancelled.";
-const TILE: usize = 1536;
-const MARGIN: usize = 32;
-static GPU: Mutex<()> = Mutex::new(());
+static DETAIL: Mutex<()> = Mutex::new(());
+static NATURAL: Mutex<()> = Mutex::new(());
 
 // Official Windows release 20220424, xinntao/Real-ESRGAN v0.2.5.0. Never resolve executables
 // via PATH, the library, a preset or the working directory of the caller.
@@ -38,8 +38,7 @@ fn engine_dir() -> Result<PathBuf, String> {
 }
 
 fn run_model(dir: &Path, input: &Path, output: &Path, cancel: &AtomicBool) -> Result<(), String> {
-    // One process across preview and batch export. Release between tiles so another view can run.
-    let _slot = GPU.lock().unwrap_or_else(|poison| poison.into_inner());
+    let _slot = DETAIL.lock().unwrap_or_else(|poison| poison.into_inner());
     if cancel.load(Ordering::Relaxed) {
         return Err(CANCELLED.into());
     }
@@ -150,9 +149,24 @@ fn reduce(image: Rgba8, scale: usize) -> Rgba8 {
     Rgba8 { width, height, data }
 }
 
+fn detail_tile(dir: &Path, tile: &Rgba8, scale: usize, cancel: &AtomicBool) -> Result<Rgba8, String> {
+    let scratch = tempfile::tempdir().map_err(|_| FAILED)?;
+    let input = scratch.path().join("input.png");
+    let output = scratch.path().join("output.png");
+    write_input(&input, tile)?;
+    run_model(dir, &input, &output, cancel)?;
+    let image = read_output(&output, tile.width * 4, tile.height * 4)?;
+    if image.data.iter().all(|p| p[..3] == [0; 3]) && tile.data.iter().any(|p| p[..3].iter().any(|&v| v > 32)) {
+        return Err(INVALID.into());
+    }
+    let mut result = reduce(image, scale);
+    restore_alpha(tile, &mut result);
+    Ok(result)
+}
+
 /// Enhance a cropped, developed image or viewport on a worker. Process overlapping regions so
 /// large photos never need a second full 4× working image. Discard the overlap at internal seams.
-pub fn enhance(source: &Rgba8, scale: u8, cancel: &AtomicBool) -> Result<Rgba8, String> {
+pub fn enhance(source: &Rgba8, scale: u8, detail: bool, cancel: &AtomicBool) -> Result<Rgba8, String> {
     let scale = usize::from(scale);
     let width = source.width.saturating_mul(scale);
     let height = source.height.saturating_mul(scale);
@@ -164,42 +178,39 @@ pub fn enhance(source: &Rgba8, scale: u8, cancel: &AtomicBool) -> Result<Rgba8, 
     {
         return Err(INVALID.into());
     }
-    let dir = engine_dir()?;
+    let dir = detail.then(engine_dir).transpose()?;
+    let (side, margin) = if detail { (1536, 32) } else { (fsrcnn::TILE, fsrcnn::MARGIN) };
     let mut data = Vec::new();
-    if source.width > TILE || source.height > TILE {
+    if source.width > side || source.height > side {
         data.try_reserve_exact(width * height).map_err(|_| FAILED)?;
         data.resize(width * height, [0; 4]);
     }
-    for y in (0..source.height).step_by(TILE) {
-        for x in (0..source.width).step_by(TILE) {
+    for y in (0..source.height).step_by(side) {
+        for x in (0..source.width).step_by(side) {
             if cancel.load(Ordering::Relaxed) {
                 return Err(CANCELLED.into());
             }
-            let x0 = x.saturating_sub(MARGIN);
-            let y0 = y.saturating_sub(MARGIN);
-            let x1 = (x + TILE + MARGIN).min(source.width);
-            let y1 = (y + TILE + MARGIN).min(source.height);
+            let x0 = x.saturating_sub(margin);
+            let y0 = y.saturating_sub(margin);
+            let x1 = (x + side + margin).min(source.width);
+            let y1 = (y + side + margin).min(source.height);
             let tile = Rgba8 {
                 width: x1 - x0,
                 height: y1 - y0,
                 data: source.data.chunks_exact(source.width).skip(y0).take(y1 - y0).flat_map(|row| row[x0..x1].iter().copied()).collect(),
             };
-            let scratch = tempfile::tempdir().map_err(|_| FAILED)?;
-            let input = scratch.path().join("input.png");
-            let output = scratch.path().join("output.png");
-            write_input(&input, &tile)?;
-            run_model(&dir, &input, &output, cancel)?;
-            let image = read_output(&output, tile.width * 4, tile.height * 4)?;
-            if image.data.iter().all(|p| p[..3] == [0; 3]) && tile.data.iter().any(|p| p[..3].iter().any(|&v| v > 32)) {
-                return Err(INVALID.into());
-            }
-            let mut result = reduce(image, scale);
-            restore_alpha(&tile, &mut result);
+            let result = if let Some(dir) = &dir {
+                detail_tile(dir, &tile, scale, cancel)?
+            } else {
+                // Bound feature memory across a batch. A preview can run between export tiles.
+                let _slot = NATURAL.lock().unwrap_or_else(|poison| poison.into_inner());
+                fsrcnn::upscale(&tile, scale, cancel).ok_or_else(|| if cancel.load(Ordering::Relaxed) { CANCELLED } else { INVALID })?
+            };
             if data.is_empty() {
                 return Ok(result);
             }
-            let span = (source.width - x).min(TILE) * scale;
-            for row in 0..(source.height - y).min(TILE) * scale {
+            let span = (source.width - x).min(side) * scale;
+            for row in 0..(source.height - y).min(side) * scale {
                 let start = ((y - y0) * scale + row) * result.width + (x - x0) * scale;
                 let dest = (y * scale + row) * width + x * scale;
                 data[dest..dest + span].copy_from_slice(&result.data[start..start + span]);

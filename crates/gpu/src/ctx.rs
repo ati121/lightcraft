@@ -12,6 +12,12 @@ struct Module {
 }
 
 const MODULES: &[Module] = &[
+    #[cfg(windows)]
+    Module {
+        src: include_str!("wgsl/fsrcnn.wgsl"),
+        bindings: &[("src", false, "f32"), ("coeff", false, "vec4<f32>"), ("dst", true, "vec4<f32>")],
+        entries: &["fsrcnn_conv"],
+    },
     Module {
         src: include_str!("wgsl/finish.wgsl"),
         bindings: &[

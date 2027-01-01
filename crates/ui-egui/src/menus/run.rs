@@ -2276,7 +2276,7 @@ fn open_export_dialog(app: &mut LightcraftApp, prev: &Value, dir: String, photos
     let mut opts = lightcraft_engine::export::ExportOptions::from_json(&lightcraft_engine::export::ExportOptions::known_keys_only(prev));
     // The dialog has no rights field, so a previous automation override must stay out of it.
     opts.rights = None;
-    opts.ai_upscale = None;
+    opts.clear_upscale();
     // No previous export: 2048 px long edge. A previous full-size export keeps full size.
     let full_size = opts.resize.is_none() && lightcraft_engine::export::ExportOptions::has_size_param(prev);
     let resize = opts.resize.unwrap_or_default();

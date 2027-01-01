@@ -91,12 +91,12 @@ impl RenderWork {
         let r = result.rendered?;
         let gpu_fallback = result.gpu_fallback;
         Ok(move || {
-            // Return the render slot to the batch before waiting for the external model.
+            // Return the render slot to the batch before super-resolution.
             #[cfg(windows)]
             let r = {
                 let mut rendered = r;
                 if let Some(scale) = opts.ai_upscale {
-                    rendered.image = super::upscale::enhance(&rendered.image, scale, &std::sync::atomic::AtomicBool::new(false))?;
+                    rendered.image = super::upscale::enhance(&rendered.image, scale, opts.ai_detail, &std::sync::atomic::AtomicBool::new(false))?;
                 }
                 rendered
             };

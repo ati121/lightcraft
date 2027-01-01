@@ -1163,14 +1163,23 @@ fn ai_upscale_uses_native_dimensions_and_rejects_ambiguous_options() {
     photo.height = 307;
     let plain = ExportOptions::from_params(&json!({"format":"png"})).unwrap();
     assert!(plain.to_json().get("aiUpscale").is_none());
+    assert!(plain.to_json().get("aiDetail").is_none());
     let (w, h) = output_size(&photo, &plain);
     for scale in 2..=4 {
         let options = ExportOptions::from_params(&json!({"format":"png", "aiUpscale":scale})).unwrap();
+        assert!(!options.ai_detail);
+        let mut detail = ExportOptions::from_params(&json!({"format":"png", "aiUpscale":scale, "aiDetail":true})).unwrap();
+        assert!(detail.ai_detail);
+        assert_eq!(ExportOptions::from_params(&detail.to_json()).unwrap(), detail);
+        detail.clear_upscale();
+        assert_eq!(detail, plain);
         assert_eq!(output_size(&photo, &options), (w * scale, h * scale));
         assert_eq!(ExportOptions::from_params(&options.to_json()).unwrap(), options);
     }
     for params in [
         json!({"aiUpscale": 5}),
+        json!({"aiDetail": true}),
+        json!({"aiUpscale": 2, "aiDetail": "yes"}),
         json!({"aiUpscale": 1}),
         json!({"aiUpscale": 2.5}),
         json!({"aiUpscale": 2, "longEdge": 200}),

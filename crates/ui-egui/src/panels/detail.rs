@@ -430,7 +430,7 @@ pub fn show(app: &mut LightcraftApp, ui: &mut egui::Ui) {
     let shown = shown_after_windows(shown, camera_drawn.is_some(), drawn);
     #[cfg(windows)]
     if enhancing && shown != "none" {
-        let moving = holding || settling || resp.dragged() || app.ui.zoom_anim;
+        let moving = navigating || settling || resp.dragged() || app.ui.zoom_anim;
         crate::ai_zoom::draw(app, &p, id, native, img_rect, moving);
     } else {
         app.ai_zoom.clear();

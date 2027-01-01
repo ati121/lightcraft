@@ -976,6 +976,7 @@ pub fn export_active(app: &mut LightcraftApp, p: &Value) -> Result<Value, String
     let mut last = p.clone();
     if let Some(o) = last.as_object_mut() {
         o.remove("aiUpscale");
+        o.remove("aiDetail");
         o.remove("ids");
         o.remove("path");
         o.insert("dir".into(), json!(dir));

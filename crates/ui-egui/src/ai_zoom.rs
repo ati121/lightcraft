@@ -107,7 +107,7 @@ impl Preview {
                 if (source.width, source.height) != (key.window.w, key.window.h) || stop.load(Ordering::Relaxed) {
                     return Err("AI preview unavailable.".into());
                 }
-                let mut image = lightcraft_engine::export::upscale::enhance(&source, key.scale, &stop)?;
+                let mut image = lightcraft_engine::export::upscale::enhance(&source, key.scale, false, &stop)?;
                 if let Some(display) = display {
                     display.profile.from_srgb(&mut image).map_err(|_| "AI preview unavailable.")?;
                 }
@@ -158,7 +158,12 @@ pub(crate) fn draw(app: &mut LightcraftApp, painter: &egui::Painter, id: PhotoId
     };
     // Bound uploads on high-DPI monitors. An oversized view can still use a 2× or 3× result.
     let side = ctx.input(|i| i.max_texture_side);
-    let scale = (2..=app.ui.settings.ai_zoom_max.clamp(2, 4)).rev().find(|&s| {
+    let crate::state::Zoom::Percent(percent) = app.ui.zoom else {
+        app.ai_zoom.clear();
+        return;
+    };
+    let needed = ((percent / 100.0).ceil() as u8).clamp(2, app.ui.settings.ai_zoom_max.clamp(2, 4));
+    let scale = (2..=needed).rev().find(|&s| {
         let s = usize::from(s);
         window.w.max(window.h) <= side / s && window.w.saturating_mul(window.h) <= 48_000_000 / (s * s)
     });

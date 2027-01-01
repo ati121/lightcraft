@@ -12,7 +12,8 @@ pub(super) fn copy_photo(app: &mut LightcraftApp, ctx: &egui::Context, dlg: &sup
         return;
     }
     // The clipboard never receives file metadata, destinations or naming preferences.
-    let pixels = ExportOptions { metadata: MetadataPolicy::None, ai_upscale: None, ..opts.clone() };
+    let mut pixels = ExportOptions { metadata: MetadataPolicy::None, ..opts.clone() };
+    pixels.clear_upscale();
     let mut params = export_dialog_params(&pixels, *full_size, resize, 0);
     if let Some(fields) = params.as_object_mut() {
         fields.retain(|key, _| crate::export_task::clipboard_option(key));

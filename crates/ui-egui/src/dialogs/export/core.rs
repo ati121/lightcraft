@@ -191,7 +191,7 @@ pub(super) fn body(app: &mut LightcraftApp, ui: &mut egui::Ui, t: &Tokens, dlg: 
     export_color_rows(ui, t, opts);
     export_quality_rows(ui, t, opts, limit_kb);
     if !opts.supports_upscale() {
-        opts.ai_upscale = None;
+        opts.clear_upscale();
     }
     if opts.format.is_rendered() {
         #[cfg(windows)]
@@ -203,10 +203,21 @@ pub(super) fn body(app: &mut LightcraftApp, ui: &mut egui::Ui, t: &Tokens, dlg: 
             })
             .response
             .on_disabled_hover_text(crate::i18n::tr("Choose 8-bit sRGB and turn off HDR to use AI upscaling."));
-            opts.ai_upscale = enabled.then_some(opts.ai_upscale.unwrap_or(2));
+            if enabled {
+                opts.ai_upscale.get_or_insert(2);
+            } else {
+                opts.clear_upscale();
+            }
         }
         let output = if let Some(scale) = &mut opts.ai_upscale {
             choice_combo(ui, "Upscale by", "exportAiScale", &[(2, "2×", "2"), (3, "3×", "3"), (4, "4×", "4")], scale);
+            choice_combo(
+                ui,
+                "Upscale style",
+                "exportAiStyle",
+                &[(false, "Natural photo (fast)", "natural"), (true, "Extra detail (slow)", "detail")],
+                &mut opts.ai_detail,
+            );
             super::print_resolution(ui, &mut opts.ppi);
             Some(Resize {
                 mode: lightcraft_engine::export::ResizeMode::Percent,
@@ -281,7 +292,7 @@ fn export_preset_row(
             *resize = o.resize.unwrap_or_default();
             *limit_kb = o.limit_kb.unwrap_or(0);
             *opts = o;
-            opts.ai_upscale = None;
+            opts.clear_upscale();
         }
     });
 }
@@ -840,7 +851,8 @@ fn export_save_preset_row(
         trailing_button_row(ui, |ui| {
             let named = !preset_name.trim().is_empty();
             if button(ui, "exportSavePreset", "Save", named) {
-                let preset = ExportOptions { ai_upscale: None, ..opts.clone() };
+                let mut preset = opts.clone();
+                preset.clear_upscale();
                 let params = export_dialog_params(&preset, full_size, resize, limit_kb);
                 match app.run("export.savePreset", json!({"name": preset_name.trim(), "params": params})) {
                     Ok(_) => {

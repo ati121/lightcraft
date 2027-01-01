@@ -68,6 +68,9 @@ pub struct ExportOptions {
     /// Opt-in, relative to the edited native dimensions. Never combined with a resize.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub ai_upscale: Option<u8>,
+    /// Opt in to the heavier texture reconstruction for this export only.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub ai_detail: bool,
     /// Print resolution written into the file (pixels per inch).
     pub ppi: u16,
     /// JPEG only: largest quality whose file fits in this many KB.
