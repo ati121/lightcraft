@@ -1168,6 +1168,16 @@ fn pressed_in(
                 && (pressed(m, k) || digit_by_place(i, keymap, b, sc, k))
                 && let Some(id) = grid_key_command(keymap, grid, app.ui.view == crate::state::ViewMode::Map, app.ui.fullscreen, b.id, (m, k))
             {
+                // A held key must not delete the next photo selected after a network deletion.
+                if id == "photo.delete"
+                    && cfg!(windows)
+                    && !i.events.iter().any(|event| {
+                        matches!(event, egui::Event::Key { key, physical_key, modifiers, pressed: true, repeat: false }
+                        if key_matches(*key, *physical_key, *modifiers, m, k))
+                    })
+                {
+                    continue;
+                }
                 if id == "view.zoomToggle" && k == Key::Space {
                     // Toggle Zoom given Space in the keymap is the Space alias: the same hand and
                     // the same once-per-press
@@ -1527,9 +1537,8 @@ fn delete_key(app: &mut LightcraftApp, ctx: &egui::Context) -> bool {
         app.toast(ctx, crate::i18n::tr("These photos are already in Recently Deleted: use Photo → Restore or Delete Permanently"));
         return true;
     }
-    // in an album, Delete takes the photos out of the album only, as in Lightroom: they
-    // stay in the library and their folder (issue #1805)
-    crate::menus::delete_in_album(app, ctx) || crate::menus::confirm_delete(app)
+    // A network original has the same Delete action in a folder and in an album.
+    crate::menus::delete_network_files(app, &json!({})).is_some() || crate::menus::delete_in_album(app, ctx) || crate::menus::confirm_delete(app)
 }
 
 /// The selected photos, when there are some and every one of them is in Recently Deleted.

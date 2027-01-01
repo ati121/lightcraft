@@ -6,10 +6,11 @@
 //! - macOS: the Finder's Trash (`NSFileManager`), which says where the file went, so undo can
 //!   put it back.
 //! - Linux and the other Unixes: the freedesktop.org Trash ([`xdg`]), likewise.
-//! - Windows and the web: not yet. Asking is refused, and no file is touched.
+//! - Windows: network shares support explicit erasure through the no-Trash path.
+//! - The web: unavailable.
 //!
 //! A disk without a Trash (many network shares) answers [`BinError::NoTrash`]: the file stays,
-//! and only an explicit second question may erase it ([`Bin::erase`]).
+//! and only an explicit delete request may erase it ([`Bin::erase`]).
 
 use std::collections::{HashMap, HashSet};
 use std::ffi::OsString;
@@ -20,8 +21,50 @@ pub fn available() -> bool {
     cfg!(all(unix, not(target_arch = "wasm32")))
 }
 
+/// A UNC share or an absolute path on a Windows network drive. In particular, the
+/// extended-length prefix of a local file (e.g. `\\?\C:\`) is not a UNC share.
+pub(crate) fn is_windows_share(path: &Path) -> bool {
+    #[cfg(windows)]
+    {
+        use std::path::{Component, Prefix};
+        let Some(Component::Prefix(prefix)) = path.components().next() else { return false };
+        match prefix.kind() {
+            Prefix::UNC(server, share) | Prefix::VerbatimUNC(server, share) => {
+                !server.is_empty() && server != "." && server != "?" && !share.is_empty()
+            }
+            Prefix::Disk(letter) | Prefix::VerbatimDisk(letter) if path.is_absolute() => {
+                let root = format!("{}:\\", char::from(letter));
+                lightcraft_sysmem::quiet_drive_errors(|| winsafe::GetDriveType(Some(&root)) == winsafe::co::DRIVE::REMOTE)
+            }
+            _ => false,
+        }
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = path;
+        false
+    }
+}
+
 /// How many photos one `photo.trashFiles` call may name.
 pub const MAX_PHOTOS: usize = 1_000_000;
+
+#[cfg(all(test, windows))]
+#[test]
+fn windows_share_paths_distinguish_unc_from_local_and_device_paths() {
+    for path in [r"\\server\photos\one.jpg", "//server/photos/one.jpg", r"\\?\UNC\server\photos\one.jpg"] {
+        assert!(is_windows_share(Path::new(path)), "{path}");
+    }
+    for path in [r"C:one.jpg", r"\\.\PhysicalDrive0", r"\photos\one.jpg", "photos/one.jpg"] {
+        assert!(!is_windows_share(Path::new(path)), "{path}");
+    }
+    let local = std::env::current_exe().unwrap().canonicalize().unwrap();
+    if let Some(std::path::Component::Prefix(prefix)) = local.components().next()
+        && matches!(prefix.kind(), std::path::Prefix::VerbatimDisk(_))
+    {
+        assert!(!is_windows_share(&local));
+    }
+}
 
 /// Why `n` photos are too many for one `photo.trashFiles` call, if they are: said before the
 /// person is asked, and again by the command itself.
@@ -96,6 +139,16 @@ impl Bin for SystemBin {
 
     fn trash_here(&self, folder: &Path) -> TrashHere {
         system_trash_here(folder)
+    }
+
+    #[cfg(windows)]
+    fn erase(&self, path: &Path) -> std::io::Result<()> {
+        // The worker passes the canonical parent plus the original entry name. Refuse a
+        // reconnected drive or redirected folder that now points to a local disk.
+        if !is_windows_share(path) {
+            return Err(std::io::Error::other("the original is no longer on a network share"));
+        }
+        std::fs::remove_file(path)
     }
     #[cfg(all(unix, not(target_os = "macos")))]
     fn put_back(&self, at: &Path, to: &Path) -> std::io::Result<()> {
@@ -733,12 +786,15 @@ fn system_trash_here(folder: &Path) -> TrashHere {
 }
 
 #[cfg(any(not(unix), target_arch = "wasm32"))]
-fn system_trash_here(_folder: &Path) -> TrashHere {
-    TrashHere::Unknown
+fn system_trash_here(folder: &Path) -> TrashHere {
+    if is_windows_share(folder) { TrashHere::No } else { TrashHere::Unknown }
 }
 
 #[cfg(not(any(unix, target_arch = "wasm32")))]
-fn system_trash(_path: &Path) -> Result<Option<PathBuf>, BinError> {
+fn system_trash(path: &Path) -> Result<Option<PathBuf>, BinError> {
+    if is_windows_share(path) {
+        return Err(BinError::NoTrash);
+    }
     Err(BinError::Failed("moving files to the Recycle Bin is not available on Windows yet: nothing was changed".into()))
 }
 

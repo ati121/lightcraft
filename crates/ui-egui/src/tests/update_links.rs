@@ -9,7 +9,7 @@ use crate::headless::Headless;
 use crate::{LightcraftApp, Services};
 
 const SETTLE: Duration = Duration::from_secs(60);
-const RELEASE: &str = "https://github.com/storytold/lightcraft/releases/tag/v99.0.0";
+const RELEASE: &str = "https://github.com/ati121/lightcraft/releases/tag/v99.0.0";
 
 fn text_rect(h: &Headless, text: &str) -> Option<egui::Rect> {
     h.view.painted_shapes().into_iter().find_map(|s| match s {

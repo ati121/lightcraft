@@ -1,5 +1,56 @@
 use super::{Dialog, LightcraftApp, Value, json};
 
+/// Use the original recorded in the catalog. A copy imported to a local folder
+/// has no link to the network file it was copied from.
+pub(crate) fn network_selection(app: &LightcraftApp) -> bool {
+    if !cfg!(windows) {
+        return false;
+    }
+    let selection = &app.session.selection;
+    // Menus are drawn every frame. Check all targets only on invocation.
+    selection.active.or_else(|| selection.ids.first().copied()).is_some_and(|id| lightcraft_engine::trash_job::is_network_photo(&app.session, id))
+}
+
+/// The menu, context menu and keyboard all send the same explicit IDs. Never
+/// fall through to a catalog-only delete when the server refuses a request.
+pub(crate) fn delete_network_files(app: &mut LightcraftApp, params: &Value) -> Option<Result<Value, String>> {
+    if !cfg!(windows) {
+        return None;
+    }
+    let ids = match app.session.targets(params) {
+        Ok(ids) => ids,
+        Err(e) => return Some(Err(e.to_string())),
+    };
+    let network = ids.iter().filter(|id| lightcraft_engine::trash_job::is_network_photo(&app.session, **id)).count();
+    if network == 0 {
+        return None;
+    }
+    if network != ids.len() {
+        let why = crate::i18n::tr("Select network and local photos separately to delete them.");
+        app.toast_error_now(why);
+        return Some(Err(why.into()));
+    }
+    let result = app.run("photo.trashFiles", json!({"ids": ids, "noTrash": "delete"}));
+    match &result {
+        Err(why) => app.toast_error_now(why.as_str()),
+        Ok(report) => {
+            let removed = report["removed"].as_u64().unwrap_or_default();
+            let erased = report["erased"].as_u64().unwrap_or_default();
+            let summary = crate::i18n::tr_format!("Removed {removed} photos · Deleted {erased} network files", removed = removed, erased = erased);
+            if let Some(error) = report["notSaved"].as_str() {
+                app.toast_error_now(format!("{summary} · {error}"));
+            } else if let Some(why) = report["failed"][0]["why"].as_str() {
+                app.toast_error_now(format!("{summary} · {why}"));
+            } else if removed < ids.len() as u64 {
+                app.toast_error_now(format!("{summary} · {}", crate::i18n::tr("Some originals could not be verified and were kept.")));
+            } else {
+                app.ui.toast = Some((summary, app.tick_now() + crate::TOAST_SECONDS, None));
+            }
+        }
+    }
+    Some(result)
+}
+
 /// The Delete key in an album: a normal album loses the selected photos (`album.removePhotos`),
 /// which stay in the library and their folder; a smart album keeps them (its rules decide) and
 /// says so. True when the key was handled here, false outside albums (then it deletes the photos

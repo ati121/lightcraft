@@ -91,6 +91,15 @@ fn file_of(s: &Session, id: PhotoId) -> Option<&str> {
     }
 }
 
+/// Use the recorded source, including files browsed directly in the Local panel.
+pub fn is_network_photo(s: &Session, id: PhotoId) -> bool {
+    file_of(s, id).is_some_and(|path| crate::trash::is_windows_share(Path::new(path)))
+}
+
+fn eligible(s: &Session, id: PhotoId) -> bool {
+    s.catalog.photo(id).is_some_and(|p| !p.local || is_network_photo(s, id))
+}
+
 /// The selection for one Move Files to Trash, before the folders are surveyed.
 pub struct TrashPlan {
     named: Vec<Planned>,
@@ -278,7 +287,9 @@ impl Survey {
 impl TrashPlan {
     /// The checks `photo.trashFiles` makes before anything (in its words), and what stays.
     pub fn new(s: &Session, ids: &[PhotoId], c: &str) -> Result<TrashPlan> {
-        if !s.trash.works_here() {
+        // Windows has no system Trash backend. Only a selection entirely on network
+        // shares can use its direct-delete path, with the same ownership and identity checks.
+        if !s.trash.works_here() && !ids.iter().all(|id| is_network_photo(s, *id)) {
             return Err(bad(c, "moving files to the Trash is not available here yet: nothing was changed"));
         }
         if ids.is_empty() {
@@ -290,12 +301,12 @@ impl TrashPlan {
         if let Some(gone) = ids.iter().find(|id| s.catalog.photo(**id).is_none()) {
             return Err(bad(c, format!("no such photo {}", gone.0)));
         }
-        // each photo once; photos only browsed in Local are not the library's to take out
+        // Each photo once. A Windows network original can also be selected in Local.
         let mut named_ids: Vec<PhotoId> = Vec::new();
         let mut once: HashSet<PhotoId> = HashSet::new();
         let mut browsed = 0usize;
         for id in ids.iter().filter(|id| once.insert(**id)) {
-            if s.catalog.photo(*id).is_some_and(|p| p.local) {
+            if !eligible(s, *id) {
                 browsed += 1;
             } else {
                 named_ids.push(*id);
@@ -415,7 +426,7 @@ impl TrashPlan {
         }
         let selected = self.named.iter().map(|p| (p.id, Some(p.path.as_str()))).chain(self.no_file.iter().map(|id| (*id, None)));
         for (id, path) in selected {
-            if s.catalog.photo(id).is_none_or(|p| p.local) || file_of(s, id) != path {
+            if !eligible(s, id) || file_of(s, id) != path {
                 return Err(EngineError::Other(format!("photo {} changed before its files could be moved", id.0)));
             }
         }
@@ -1005,12 +1016,30 @@ impl EntryOwner {
 }
 
 impl EntryOwners {
+    // Windows supplies file attributes with the directory listing. One SMB listing per
+    // folder avoids opening every original in the library to ask whether it's a link.
+    // Unknown, missing and reparse entries still take the normal read_link path.
+    #[cfg(windows)]
+    fn ordinary_files(folder: &Path, cancel: &AtomicBool) -> HashSet<OsString> {
+        use std::os::windows::fs::MetadataExt;
+        const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x400;
+        let Ok(entries) = std::fs::read_dir(folder) else { return HashSet::new() };
+        entries
+            .take_while(|_| !cancel.load(Ordering::Relaxed))
+            .filter_map(std::result::Result::ok)
+            .filter(|entry| entry.metadata().is_ok_and(|m| m.is_file() && m.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT == 0))
+            .map(|entry| entry.file_name())
+            .collect()
+    }
+
     fn new<'a>(paths: impl Iterator<Item = (PhotoId, &'a str)>, wanted: &HashSet<EntryKey>, moved_links: &MovedLinks, cancel: &AtomicBool) -> Self {
         let mut owners = Self::default();
         if wanted.is_empty() {
             return owners;
         }
         let mut folders = HashMap::new();
+        #[cfg(windows)]
+        let mut ordinary = HashMap::new();
         for (id, path) in paths {
             if cancel.load(Ordering::Relaxed) {
                 break;
@@ -1033,6 +1062,10 @@ impl EntryOwners {
                     });
                 }
                 // Resolve each link's parent before interpreting its target, including relative targets.
+                #[cfg(windows)]
+                if ordinary.entry(folder.clone()).or_insert_with(|| Self::ordinary_files(folder, cancel)).contains(name) {
+                    break;
+                }
                 let to = match std::fs::read_link(&entry) {
                     Ok(to) => Some(to),
                     Err(e) if e.kind() == std::io::ErrorKind::NotFound => moved_links.get(&key).and_then(|links| {
@@ -1625,11 +1658,8 @@ impl TrashWork {
         let mut groups: HashMap<PhotoId, Taken> = groups.into_iter().collect();
         // a photo whose file was changed in the library while the files moved (linked to another
         // file, or gone) does not leave: its file is not the one that was moved
-        let changed: Vec<PhotoId> = removed
-            .iter()
-            .copied()
-            .filter(|id| s.catalog.photo(*id).is_none_or(|p| p.local) || file_of(s, *id) != planned.get(id).and_then(|p| p.as_deref()))
-            .collect();
+        let changed: Vec<PhotoId> =
+            removed.iter().copied().filter(|id| !eligible(s, *id) || file_of(s, *id) != planned.get(id).and_then(|p| p.as_deref())).collect();
         // (erased files can't come back: they are counted all the same)
         let mut lost = 0usize;
         let mut first_unresolved = None;

@@ -561,6 +561,18 @@ fn execute(app: &mut LightcraftApp, ctx: &egui::Context, req: &ControlRequest) -
         Ok(command) => command,
         Err(why) => return err(why),
     };
+    if cfg!(windows) && req.method == "ui.menu.invoke" && id == "photo.delete" {
+        // Only an empty argument object means the selection. Misplaced or malformed
+        // targets must never turn into a request to erase the selected originals.
+        let misplaced = req.params.get("ids").is_some() || (req.params.get("command").is_some() && req.params.get("id").is_some());
+        if misplaced || !params.as_object().is_some_and(|p| p.is_empty() || !params["ids"].is_null() || !params["id"].is_null()) {
+            return err("expected photo.delete params with id or ids, or an empty object for the selection");
+        }
+        if let Some(result) = crate::menus::delete_network_files(app, &params) {
+            ctx.request_repaint();
+            return wrap(result);
+        }
+    }
     if let Some(started) = on_worker(app, ctx, id, &params, req) {
         return started;
     }

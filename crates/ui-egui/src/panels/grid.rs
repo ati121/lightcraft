@@ -1973,8 +1973,11 @@ fn context_menu_delete(app: &mut LightcraftApp, ui: &mut egui::Ui) {
         if Row::new(crate::i18n::tr("Delete Permanently")).show(ui) {
             let _ = app.run("photo.deletePermanently", json!({}));
         }
-    } else if Row::new(crate::i18n::tr("Delete Photo")).named("button:contextDeletePhoto").show(ui) {
-        let _ = crate::menubar::run_item(app, "photo.delete", json!({}));
+    } else {
+        let label = if crate::menus::network_selection(app) { "Delete NAS Originals" } else { "Delete Photo" };
+        if Row::new(crate::i18n::tr(label)).named("button:contextDeletePhoto").show(ui) {
+            let _ = crate::menubar::run_item(app, "photo.delete", json!({}));
+        }
     }
 }
 

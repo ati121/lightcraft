@@ -21,6 +21,26 @@ use craft::ui::dialog::DialogHost;
 #[cfg(not(target_arch = "wasm32"))]
 use craft_update::updater::{Action, Status, Updater};
 
+/// The fork publishes stable portable builds directly on GitHub. The suite's
+/// shared catalog also has an app named lightcraft, with its own release train.
+#[cfg(not(target_arch = "wasm32"))]
+fn check_fork(ctx: &craft_update::updater::CheckContext) -> Result<Option<craft_update::Release>, craft_update::CheckError> {
+    use craft_update::{CheckError, http::Fetched, parse_github_release_list, version};
+
+    let repo = ctx.app.repo;
+    let url = format!("https://api.github.com/repos/{repo}/releases?per_page=30");
+    match ctx.http()?.get_api(&url, None)? {
+        Fetched::Body { text, .. } => {
+            let running = version::parse(&ctx.version).ok_or("Invalid installed version")?;
+            let release = parse_github_release_list(&text, repo, false)?;
+            Ok(release.filter(|r| r.version.as_ref().is_some_and(|v| version::offers_update(v, &running))))
+        }
+        Fetched::NotModified => Ok(None),
+        Fetched::RateLimited { .. } => Err(CheckError::RateLimited),
+        Fetched::NotFound => Err(CheckError::Failed(format!("GitHub could not find {repo}"))),
+    }
+}
+
 /// The update windows' words in the interface language, for craft-update's startup prompt and for
 /// the result dialog here. The English text is the catalog key, as for [`crate::i18n::tr`]; the
 /// `{app}`-style placeholders are filled after the lookup, so a translation may put them anywhere
@@ -73,7 +93,9 @@ impl Default for Runtime {
     fn default() -> Self {
         Self {
             #[cfg(not(target_arch = "wasm32"))]
-            updater: Updater::new(&crate::UPDATE_APP, env!("CARGO_PKG_VERSION")).with_translator(translate),
+            updater: Updater::new(&crate::UPDATE_APP, env!("CARGO_PKG_VERSION"))
+                .with_check(std::sync::Arc::new(check_fork))
+                .with_translator(translate),
             #[cfg(not(target_arch = "wasm32"))]
             dialogs: DialogHost::new(),
             #[cfg(not(target_arch = "wasm32"))]
@@ -469,7 +491,7 @@ mod tests {
             tag: "v99.0.0".into(),
             version: craft_update::parse_version("99.0.0"),
             name: "LightCraft 99.0.0".into(),
-            html_url: "https://github.com/storytold/lightcraft/releases/tag/v99.0.0".into(),
+            html_url: "https://github.com/ati121/lightcraft/releases/tag/v99.0.0".into(),
             ..Default::default()
         };
         // A missing pins file means stable releases, whatever the launcher on this machine chose.
@@ -517,7 +539,7 @@ mod tests {
             tag: "v99.0.0".into(),
             version: craft_update::parse_version("99.0.0"),
             name: "LightCraft 99.0.0".into(),
-            html_url: "https://github.com/storytold/lightcraft/releases/tag/v99.0.0".into(),
+            html_url: "https://github.com/ati121/lightcraft/releases/tag/v99.0.0".into(),
             ..Default::default()
         };
         offer_and_wait(&mut app.updates_rt.updater, release);

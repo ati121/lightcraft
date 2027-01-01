@@ -24,6 +24,7 @@
   "Delete \"{label}\"": "删除 \"{label}\"",
   "Delete \"{label}\" (and the mask)": "删除 \"{label}\"（及蒙版）",
   "Delete {n} Photos": "删除 {n} 张照片",
+  "Removed {removed} photos · Deleted {erased} network files": "已从图库移除 {removed} 张照片 · 已删除 {erased} 个 NAS 源文件",
   "Delete “{current}”": "删除“{current}”",
   "Duplicate \"{label}\"": "复制 \"{label}\"",
   "Example: {example}": "示例：{example}",

@@ -576,6 +576,38 @@ fn delete_deletes_at_once_when_the_question_is_off() {
     assert!(h.app.session.catalog.photo(lightcraft_catalog::PhotoId(1)).unwrap().deleted);
 }
 
+#[cfg(windows)]
+#[test]
+fn delete_menu_rejects_malformed_targets_instead_of_using_the_selection() {
+    let mut h = library();
+    for request in [
+        json!({"command":"photo.delete", "params":[2]}),
+        json!({"command":"photo.delete", "ids":[2]}),
+        json!({"command":"photo.delete", "params":{"ids":null}}),
+        json!({"command":"photo.delete", "params":{"ids":"2"}}),
+    ] {
+        let reply = h.request("ui.menu.invoke", request, std::time::Duration::from_secs(20));
+        assert_eq!(reply["ok"], false, "{reply}");
+        assert!(!h.app.session.catalog.photo(lightcraft_catalog::PhotoId(1)).unwrap().deleted);
+    }
+}
+
+#[cfg(windows)]
+#[test]
+fn delete_held_down_leaves_the_next_selection_alone() {
+    for key in [Key::Delete, Key::Backspace] {
+        let mut h = library_in(crate::state::ViewMode::PhotoGrid, crate::state::RightPanel::Edit);
+        h.app.ui.settings.confirm_delete = false;
+        press(&mut h, key);
+        let next = h.app.session.active().unwrap();
+        assert_ne!(next, lightcraft_catalog::PhotoId(1));
+        h.app.synthetic.push(egui::Event::Key { key, physical_key: None, pressed: true, repeat: true, modifiers: Modifiers::NONE });
+        h.step();
+        assert_eq!(h.app.session.active(), Some(next));
+        assert!(!h.app.session.catalog.photo(next).unwrap().deleted);
+    }
+}
+
 /// X rejects in the grid even though the saved panel is Crop (where it swaps the crop's aspect).
 #[test]
 fn x_rejects_in_the_grid_whatever_the_saved_right_panel() {
