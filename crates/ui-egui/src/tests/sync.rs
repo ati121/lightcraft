@@ -55,7 +55,11 @@ impl Drop for Scratch {
 }
 
 fn write_png(path: &str, seed: u8) {
-    let (w, h) = (24usize, 16usize);
+    write_png_width(path, seed, 24);
+}
+
+fn write_png_width(path: &str, seed: u8, w: usize) {
+    let h = 16usize;
     let data: Vec<[u8; 4]> = (0..w * h).map(|i| [(i % w * 9) as u8, (i / w * 13) as u8, seed, 255]).collect();
     let img = lightcraft_raster::Rgba8 { width: w, height: h, data };
     let bytes = lightcraft_codecs::encode_png(&lightcraft_codecs::EncodeImage::rgba8(&img), &lightcraft_codecs::EncodeMeta::default()).unwrap();
@@ -103,8 +107,7 @@ fn in_library(h: &Headless) -> Vec<String> {
     v
 }
 
-/// Open the dialog from the folder's menu and wait for the scan.
-fn open_and_scan(h: &mut Headless, folder: &str) {
+fn open_folder_menu(h: &mut Headless, folder: &str) {
     // the rows above it hold one folder each and open by themselves
     let row = format!("source:libfolder:{folder}");
     assert!(h.step_until(T, |h| h.app.widgets.iter().any(|(w, _)| *w == row)), "no row {row}");
@@ -130,12 +133,112 @@ fn open_and_scan(h: &mut Headless, folder: &str) {
     assert_eq!(r["ok"], true, "{r}");
     h.step();
     h.step();
+}
+
+/// Open the dialog from the folder's menu and wait for the scan.
+fn open_and_scan(h: &mut Headless, folder: &str) {
+    open_folder_menu(h, folder);
     let r = h.request("ui.clickWidget", json!({"id": "folderSynchronize"}), T);
     assert_eq!(r["ok"], true, "{r}");
     h.step();
     assert!(matches!(h.app.ui.dialog, Some(Dialog::SynchronizeFolder { .. })), "the dialog opens at once");
     let scanned = h.step_until(T, |h| matches!(&h.app.ui.dialog, Some(Dialog::SynchronizeFolder { counts: Some(_), .. })));
     assert!(scanned, "the scan finished: {:?}", h.app.ui.dialog);
+}
+
+fn auto_cycle(h: &mut Headless) {
+    h.time += 61.0;
+    h.step();
+    assert!(h.step_until(T, |h| h.app.tasks.is_empty() && h.app.sync_run.is_none()));
+    assert!(h.app.ui.dialog.is_none());
+}
+
+#[test]
+fn auto_sync_folder_menu_tracks_additions_moves_and_confirmed_absences() {
+    let dir = Scratch::new("auto-menu");
+    let mut h = changed_folder(&dir);
+    let root = dir.path("trip");
+    open_folder_menu(&mut h, &root);
+    let click = h.request("ui.clickWidget", json!({"id":"folderAutoSync"}), T);
+    assert_eq!(click["ok"], true, "{click}");
+    assert!(h.step_until(T, |h| in_library(h).len() == 3 && h.app.sync_run.is_none()));
+    assert_eq!(crate::auto_sync::status(&h.app, &root), Some(false));
+    assert_eq!(in_library(&h), ["a.png", "b.png", "c.png"]);
+    let original = h.app.session.catalog.photos().find(|p| p.file_name == "a.png").unwrap().id;
+    std::fs::rename(dir.path("trip/a.png"), dir.path("trip/renamed.png")).unwrap();
+    write_png(&dir.path("trip/sub/d.png"), 4);
+    auto_cycle(&mut h);
+    assert_eq!(in_library(&h), ["c.png", "d.png", "renamed.png"]);
+    assert_eq!(h.app.session.catalog.photo(original).unwrap().file_name, "renamed.png");
+    assert!(h.app.session.catalog.photos().any(|p| p.deleted && p.file_name == "b.png"));
+    let saved = serde_json::to_vec(&h.app.ui.settings).unwrap();
+    h.app.ui.settings = serde_json::from_slice(&saved).unwrap();
+    assert_eq!(crate::auto_sync::folders(&h.app), std::slice::from_ref(&root));
+    h.app.run("view.autoSyncFolder", json!({"path":root,"enabled":false})).unwrap();
+    write_png(&dir.path("trip/not-watched.png"), 5);
+    auto_cycle(&mut h);
+    assert_eq!(in_library(&h), ["c.png", "d.png", "renamed.png"]);
+}
+
+#[test]
+fn auto_sync_reloads_an_original_replaced_in_place() {
+    let dir = Scratch::new("auto-replace");
+    let mut h = imported_folder(&dir, || {});
+    let file = dir.path("trip/a.png");
+    let photo = h.app.session.catalog.photos().find(|p| p.file_name == "a.png").unwrap();
+    let (id, size) = (photo.id, photo.file_size);
+    h.app.run("view.autoSyncFolder", json!({"path":dir.path("trip"),"enabled":true})).unwrap();
+    write_png_width(&file, 8, 11);
+    let updated = std::fs::metadata(&file).unwrap().len();
+    assert_ne!(size, updated);
+    auto_cycle(&mut h);
+    assert_eq!(h.app.session.catalog.photo(id).unwrap().file_size, updated);
+    assert_eq!(in_library(&h), ["a.png", "b.png"]);
+}
+
+#[cfg(windows)]
+#[test]
+fn auto_sync_detects_a_new_timestamp_even_if_size_matches() {
+    use lightcraft_engine::sync::{SyncInput, SyncMode, SyncProgress, scan_with_mode};
+    let dir = Scratch::new("auto-time");
+    let mut h = imported_folder(&dir, || {});
+    let mut scan = |previous| {
+        let input = SyncInput::for_auto_sync(&mut h.app.session, &dir.path("trip"), previous).unwrap();
+        scan_with_mode(input, &SyncProgress::default(), SyncMode::Fast)
+    };
+    let before = scan(Default::default());
+    assert!(before.changed.is_empty());
+    let file = std::fs::File::options().write(true).open(dir.path("trip/a.png")).unwrap();
+    let old = file.metadata().unwrap().modified().unwrap();
+    file.set_modified(old - Duration::from_secs(10)).unwrap();
+    drop(file);
+    let after = scan(before.modified.into());
+    assert_eq!(after.changed.len(), 1);
+    assert!(after.changed[0].path.ends_with("a.png"));
+    assert!(scan(after.modified.into()).changed.is_empty());
+}
+
+#[test]
+fn auto_sync_reconnects_and_keeps_an_empty_folder_subscribed() {
+    let dir = Scratch::new("auto-empty");
+    let mut h = imported_folder(&dir, || {});
+    let path = dir.path("trip");
+    h.app.run("view.autoSyncFolder", json!({"path":path,"enabled":true})).unwrap();
+    std::fs::rename(&path, dir.path("away")).unwrap();
+    auto_cycle(&mut h);
+    auto_cycle(&mut h);
+    assert_eq!(crate::auto_sync::status(&h.app, &path), Some(true));
+    assert_eq!(in_library(&h), ["a.png", "b.png"]);
+    std::fs::rename(dir.path("away"), &path).unwrap();
+    std::fs::remove_file(dir.path("trip/a.png")).unwrap();
+    std::fs::remove_file(dir.path("trip/b.png")).unwrap();
+    auto_cycle(&mut h);
+    assert_eq!(in_library(&h), ["a.png", "b.png"]);
+    auto_cycle(&mut h);
+    assert!(in_library(&h).is_empty());
+    write_png(&dir.path("trip/new.png"), 9);
+    auto_cycle(&mut h);
+    assert_eq!(in_library(&h), ["new.png"]);
 }
 
 /// Synchronize: the dialog closes and the work goes to the background at once (nothing has

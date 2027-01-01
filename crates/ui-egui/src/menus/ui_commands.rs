@@ -183,6 +183,7 @@ pub const UI_COMMANDS: &[UiCommand] = &[
     ("view.back", "Back to Grid", Some("Escape"), ""),
     ("tool.done", "Done", Some("Enter"), ""),
     ("view.syncMode", "Folder Scan Mode", None, ""),
+    ("view.autoSyncFolder", "Auto-sync this folder", None, ""),
     ("view.filterBar", "Filter Bar", Some("Shift+F"), "View"),
     ("view.timeline", "Capture Date Timeline", None, "View>Grid Info"),
     ("local.addRoot", "Add Folder to Local", None, ""),

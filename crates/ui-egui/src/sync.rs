@@ -325,6 +325,11 @@ pub fn confirm(app: &mut LightcraftApp, dlg: &Dialog) -> Result<Value, String> {
             return Err(e);
         }
     };
+    start_run(app, name, work, commit, None);
+    Ok(json!({"started": true}))
+}
+
+pub(crate) fn start_run(app: &mut LightcraftApp, name: &str, work: lightcraft_engine::sync::SyncWork, commit: SyncCommit, auto_path: Option<String>) {
     let progress = Arc::new(SyncProgress::default());
     let crashed = Arc::new(std::sync::atomic::AtomicBool::new(false));
     let (tx, rx) = std::sync::mpsc::channel();
@@ -342,14 +347,24 @@ pub fn confirm(app: &mut LightcraftApp, dlg: &Dialog) -> Result<Value, String> {
     job();
     let guard = app.session.activity.start("sync", "Synchronizing folder", Cancel::Flag(progress.files.cancel.clone()));
     guard.detail(name);
-    app.sync_run = Some(SyncRun { name: name.clone(), progress, crashed, rx, commit: Some(commit), stopping: false, not_saved: Vec::new(), guard });
-    Ok(json!({"started": true}))
+    app.sync_run = Some(SyncRun {
+        name: name.to_owned(),
+        auto_path,
+        progress,
+        crashed,
+        rx,
+        commit: Some(commit),
+        stopping: false,
+        not_saved: Vec::new(),
+        guard,
+    });
 }
 
 /// A synchronize at work: the file-system half on a worker thread, its steps committed here
 /// between frames ([`poll_run`]).
 pub struct SyncRun {
     name: String,
+    pub(crate) auto_path: Option<String>,
     progress: Arc<SyncProgress>,
     /// The work ended in a panic (logged).
     crashed: Arc<std::sync::atomic::AtomicBool>,
@@ -395,6 +410,7 @@ pub(crate) fn stall_run(app: &mut LightcraftApp, name: &str) -> Box<dyn std::any
     guard.detail(name);
     app.sync_run = Some(SyncRun {
         name: name.to_string(),
+        auto_path: None,
         progress,
         crashed: Arc::new(std::sync::atomic::AtomicBool::new(false)),
         rx,
@@ -421,6 +437,7 @@ pub(crate) fn ending_run(app: &mut LightcraftApp, name: &str, (done, total): (us
     let (_, commit) = SyncJob::start(&mut app.session, FolderChanges::default(), SyncChoice::default()).expect("nothing to ready");
     app.sync_run = Some(SyncRun {
         name: name.to_string(),
+        auto_path: None,
         progress,
         crashed: Arc::new(std::sync::atomic::AtomicBool::new(false)),
         rx,

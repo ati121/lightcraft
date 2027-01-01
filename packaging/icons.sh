@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Regenerate every app icon file from assets/app-icon/lightcraft.svg.
+# Regenerate the app icons from the original SVG and the Windows artwork.
 #
 # Needs: resvg (brew install resvg / cargo install resvg). On macOS, iconutil also writes the
 # .icns. The outputs are committed, so building and packaging never need these tools.
@@ -15,7 +15,7 @@ trap 'rm -rf "$TMP"' EXIT
 
 command -v resvg >/dev/null || { echo "error: resvg not found (brew install resvg)" >&2; exit 1; }
 
-# The SVG is the full-bleed 512 tile (rx=112). Windows and Linux use it as is, so the lynx reads at
+# The SVG is the full-bleed 512 tile (rx=112). Linux uses it as is, so the lynx reads at
 # 16-48 px. macOS icons follow Apple's grid: an 824/1024 body with a transparent margin, made by
 # widening the viewBox (512 / 0.805 = 636, so 62 units each side).
 MAC="$TMP/macos.svg"
@@ -31,7 +31,7 @@ render "$SVG" 1024 "$DIR/lightcraft-1024.png"
 # Runtime window/Dock icon on macOS (embedded by apps/lightcraft/src/main.rs).
 render "$MAC" 512 "$DIR/lightcraft-macos-512.png"
 
-# Linux hicolor theme (also the runtime window icon on Windows and Linux: 256x256).
+# Linux hicolor theme (including the 256 px runtime window icon).
 for s in 16 24 32 48 64 128 256 512; do
   mkdir -p "$DIR/hicolor/${s}x${s}/apps"
   render "$SVG" "$s" "$DIR/hicolor/${s}x${s}/apps/$ID.png"
@@ -48,9 +48,8 @@ printf '<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1
 
 # Windows .ico.
 ICO_PNGS=()
-for s in 16 20 24 32 40 48 64 128 256; do
-  render "$SVG" "$s" "$TMP/ico-$s.png"
-  ICO_PNGS+=("$TMP/ico-$s.png")
+for s in 16 20 24 32 40 48 64 96 128 256; do
+  ICO_PNGS+=("$DIR/windows/$s.png")
 done
 (cd "$ROOT" && cargo run -q -p xtask -- ico "$DIR/lightcraft.ico" "${ICO_PNGS[@]}")
 

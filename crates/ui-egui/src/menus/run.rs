@@ -1700,6 +1700,7 @@ fn ui_commands_7(app: &mut LightcraftApp, ctx: &egui::Context, id: &str, p: &Val
             })
         }
         "view.syncMode" => crate::sync::set_mode(app, p),
+        "view.autoSyncFolder" => crate::auto_sync::set_enabled(app, p),
         "view.filterBar" => {
             app.ui.filter_bar = !app.ui.filter_bar;
             if app.ui.filter_bar && !app.ui.view.is_grid() {

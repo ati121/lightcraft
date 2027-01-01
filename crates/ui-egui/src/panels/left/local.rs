@@ -634,6 +634,13 @@ pub(super) fn local_rows(app: &mut LightcraftApp, ui: &mut egui::Ui, now: &Local
         listings.publish(app, ui.ctx());
     }
     let browse = app.services.pick_folder.is_some();
+    for row in &mut rows {
+        if let Some(m) = meta.get(&row.key)
+            && let Some(offline) = crate::auto_sync::status(app, &m.path)
+        {
+            row.mark_auto_sync(offline);
+        }
+    }
     if browse {
         rows.push(SideRow::new("local:browse", "plus", crate::i18n::tr("Browse Folder…")).key(BROWSE));
     }

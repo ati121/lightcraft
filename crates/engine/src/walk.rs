@@ -312,6 +312,10 @@ pub fn files_in_noting(root: &Path, library: Option<&Path>, limits: Limits, keep
     walk(root, library, limits, keep, |_| true, Some((note, false)), None)
 }
 
+/// Decide whether a regular file belongs only in the listing. On Windows the
+/// directory entry already includes its metadata, even over a network share.
+pub(crate) type ListOnly<'a> = &'a mut dyn FnMut(&Path, Option<&std::fs::Metadata>) -> bool;
+
 /// Like [`files_in_noting`], but some regular files are needed only in the
 /// listing. Never put them into the import queue or ask for their attributes.
 /// Directories and links must still pass the normal traversal checks.
@@ -321,7 +325,7 @@ pub(crate) fn files_in_noting_except(
     limits: Limits,
     keep: impl FnMut(&Path) -> bool,
     note: NoteFolder,
-    list_only: &dyn Fn(&Path) -> bool,
+    list_only: ListOnly<'_>,
 ) -> Walked {
     walk(root, library, limits, keep, |_| true, Some((note, false)), Some(list_only))
 }
@@ -339,7 +343,7 @@ fn walk(
     mut keep: impl FnMut(&Path) -> bool,
     mut enter: impl FnMut(&Path) -> bool,
     mut note: Option<(NoteFolder, bool)>,
-    list_only: Option<&dyn Fn(&Path) -> bool>,
+    mut list_only: Option<ListOnly<'_>>,
 ) -> Walked {
     let mut out = Walked::default();
     // canonical folders reached through a link, so a link loop is walked at most once
@@ -390,12 +394,17 @@ fn walk(
             let p = e.path();
             // (a hidden entry's kind is only asked for when the listing is wanted; every other
             // entry's is asked once)
-            if let (Some(list_only), Some(listed)) = (list_only, listed.as_mut())
-                && list_only(&p)
+            if let (Some(list_only), Some(listed)) = (list_only.as_mut(), listed.as_mut())
                 && e.file_type().is_ok_and(|t| t.is_file())
             {
-                listed.push((e.file_name(), EntryKind::File(None)));
-                continue;
+                #[cfg(windows)]
+                let cached = e.metadata().ok();
+                #[cfg(not(windows))]
+                let cached = None;
+                if list_only(&p, cached.as_ref()) {
+                    listed.push((e.file_name(), EntryKind::File(cached.map(|m| m.len()))));
+                    continue;
+                }
             }
             let mut size = None;
             let is_hidden = hidden_with_metadata(&p, || {

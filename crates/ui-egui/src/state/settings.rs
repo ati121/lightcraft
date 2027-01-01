@@ -110,6 +110,9 @@ impl LightTheme {
 pub struct AppSettings {
     /// Last scan chosen in Synchronize Folder. Older settings use Full.
     pub sync_mode: lightcraft_engine::sync::SyncMode,
+    /// Library directory → folders explicitly chosen for automatic synchronization.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub auto_sync_folders: std::collections::BTreeMap<String, Vec<String>>,
     /// Library opened at launch when no `--library` is given (empty = the default location).
     pub library_path: String,
     /// Libraries opened recently, newest first (File ▸ Open Recent Library; at most
@@ -281,6 +284,7 @@ impl Default for AppSettings {
     fn default() -> Self {
         AppSettings {
             sync_mode: Default::default(),
+            auto_sync_folders: Default::default(),
             library_path: String::new(),
             recent_libraries: Vec::new(),
             recent_opened: Default::default(),

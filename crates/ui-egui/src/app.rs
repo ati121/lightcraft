@@ -213,6 +213,7 @@ impl LightcraftApp {
             sync: None,
             sync_owns_changes: false,
             sync_run: None,
+            auto_sync: Default::default(),
             lightroom: None,
             lightroom_last: None,
             other_drives_waiting: Vec::new(),

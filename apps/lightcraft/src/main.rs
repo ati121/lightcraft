@@ -127,7 +127,9 @@ fn agents(control_port: Option<u16>, ctx: &egui::Context) -> lightcraft_ui_egui:
 fn app_icon() -> egui::IconData {
     #[cfg(target_os = "macos")]
     let png: &[u8] = include_bytes!("../../../assets/app-icon/lightcraft-macos-512.png");
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(windows)]
+    let png: &[u8] = include_bytes!("../../../assets/app-icon/windows/256.png");
+    #[cfg(not(any(target_os = "macos", windows)))]
     let png: &[u8] = include_bytes!("../../../assets/app-icon/hicolor/256x256/apps/ai.storyteller.lightcraft.png");
     eframe::icon_data::from_png_bytes(png).unwrap_or_default()
 }

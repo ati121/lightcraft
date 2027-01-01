@@ -12,6 +12,9 @@
 pub const UPDATE_APP: craft_update::app::App = craft_update::app::App {
     repo: "ati121/lightcraft",
     developer: "ati121",
+    #[cfg(windows)]
+    icon_png: Some(include_bytes!("../../../assets/app-icon/windows/128.png")),
+    #[cfg(not(windows))]
     icon_png: Some(include_bytes!("../../../assets/app-icon/hicolor/128x128/apps/ai.storyteller.lightcraft.png")),
     accent: Some([0xf2, 0xa5, 0x16]),
     ..craft_update::suite::LIGHTCRAFT
@@ -19,6 +22,7 @@ pub const UPDATE_APP: craft_update::app::App = craft_update::app::App {
 
 #[cfg(not(target_arch = "wasm32"))]
 pub mod agents;
+mod auto_sync;
 pub mod brush_live;
 pub mod bug_report;
 pub mod canvas_keys;
@@ -453,6 +457,7 @@ pub struct LightcraftApp {
     pub sync_owns_changes: bool,
     /// A Synchronize Folder at work in the background.
     pub sync_run: Option<sync::SyncRun>,
+    pub(crate) auto_sync: auto_sync::AutoSync,
     /// A Lightroom catalog inspect/import in progress.
     pub lightroom: Option<lightroom_import::LightroomTask>,
     /// Last terminal Lightroom result, exposed by the command's status/wait response.

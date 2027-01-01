@@ -497,6 +497,17 @@ impl SideRow {
         self
     }
 
+    pub(super) fn mark_auto_sync(&mut self, offline: bool) {
+        let status = crate::i18n::tr(if offline { "Auto-sync paused · folder unavailable" } else { "Auto-sync this folder" });
+        let name = self.spoken.as_ref().unwrap_or(&self.label);
+        self.spoken = Some(format!("{name}, {status}"));
+        self.label.insert_str(0, if offline { "⏸  " } else { "✓  " });
+        if let Some(tip) = &mut self.tip {
+            tip.push('\n');
+            tip.push_str(status);
+        }
+    }
+
     pub(super) fn unregistered(mut self) -> Self {
         self.register = false;
         self
@@ -1080,7 +1091,22 @@ fn show_side_list(ui: &mut egui::Ui, spec: &SideSpec<'_>, source: &SideRows) -> 
             // declared disclosure-part response; no invented hit geometry.
             icx.part_opener(DISCLOSURE);
         }
-        if pinned.cut || item.tip.is_some() {
+        if item.icon == Some("folder")
+            && let Some(path) = item.tip.clone()
+        {
+            // The collection supplies a transparent overlay. Paint the full path once on
+            // an opaque surface so the folder names under the pointer don't bleed through.
+            icx.tip(move |ui| {
+                let t = Tokens::get(ui.ctx());
+                egui::Frame::new().fill(t.inset.to_opaque()).stroke(egui::Stroke::new(1.0, t.field_border)).corner_radius(5).inner_margin(7).show(
+                    ui,
+                    |ui| {
+                        ui.set_max_width(420.0);
+                        ui.add(egui::Label::new(egui::RichText::new(path).color(t.text)).wrap());
+                    },
+                );
+            });
+        } else if pinned.cut || item.tip.is_some() {
             // the whole name where the pin cut it short, then what resting on the row says
             let (full, cut, tip) = (item.label.clone(), pinned.cut, item.tip.clone());
             icx.tip(move |ui| {

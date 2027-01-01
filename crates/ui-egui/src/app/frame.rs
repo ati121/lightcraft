@@ -169,6 +169,7 @@ impl LightcraftApp {
         lightroom_import::tick(self, ctx);
         recheck::tick(self);
         tasks::poll(self, ctx);
+        crate::auto_sync::tick(self, ctx);
         // Apply the previous lens lookup batch before scheduling the next one.
         crate::lens_db::tick(self);
         updates_ui::tick(self, ctx);

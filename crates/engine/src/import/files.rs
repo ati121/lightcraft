@@ -86,7 +86,7 @@ pub(crate) fn expand_noting(
     skip: Option<&Path>,
     limits: crate::walk::Limits,
     note: Option<crate::walk::NoteFolder>,
-    known: Option<&std::collections::HashSet<&Path>>,
+    known: Option<crate::walk::ListOnly<'_>>,
 ) -> (Vec<String>, bool) {
     let e = expand_filtered(paths, skip, limits, note, false, &|_| false, known);
     (e.files, e.truncated)
@@ -153,7 +153,7 @@ fn expand_filtered(
     mut note: Option<crate::walk::NoteFolder>,
     timed: bool,
     known_file: &dyn Fn(&Path) -> bool,
-    known: Option<&std::collections::HashSet<&Path>>,
+    mut known: Option<crate::walk::ListOnly<'_>>,
 ) -> Expansion {
     let mut out = Expansion::default();
     for p in paths {
@@ -169,11 +169,11 @@ fn expand_filtered(
                 }
                 keep
             };
-            let w = match (note.as_mut(), known) {
+            let w = match (note.as_mut(), known.as_mut()) {
                 (Some(note), _) if timed => crate::walk::files_in_noting_timed(p, skip, limits, keep, &mut **note),
-                (Some(note), Some(paths)) => {
-                    crate::walk::files_in_noting_except(p, skip, limits, keep, &mut **note, &|f| paths.contains(f) || is_xmp_sidecar(f))
-                }
+                (Some(note), Some(list_only)) => crate::walk::files_in_noting_except(p, skip, limits, keep, &mut **note, &mut |f, metadata| {
+                    is_xmp_sidecar(f) || list_only(f, metadata)
+                }),
                 (Some(note), None) => crate::walk::files_in_noting(p, skip, limits, keep, &mut **note),
                 (None, _) => crate::walk::files_in(p, skip, limits, keep),
             };

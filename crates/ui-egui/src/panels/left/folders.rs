@@ -63,6 +63,9 @@ fn flatten<'a>(
         if !n.children.is_empty() {
             row = row.group(open, format!("libraryFolderToggle:{}", n.path));
         }
+        if let Some(offline) = crate::auto_sync::status(app, &n.path) {
+            row.mark_auto_sync(offline);
+        }
         rows.push(row);
         meta.insert(id, Meta { node: n, open_id, open });
         if open && !n.children.is_empty() && depth < MAX_DEPTH {
@@ -75,6 +78,22 @@ pub(super) fn folder_rows(app: &mut LightcraftApp, ui: &mut egui::Ui, nodes: &[F
     let mut rows = Vec::new();
     let mut meta = HashMap::new();
     flatten(app, ui, nodes, 0, &mut rows, &mut meta, None);
+    // Even when the last photo leaves, keep a way to turn off the subscription.
+    let empty: Vec<_> = crate::auto_sync::folders(app)
+        .iter()
+        .filter(|path| folder_row_of(nodes, path).is_none())
+        .map(|path| FolderNode {
+            name: lightcraft_catalog::folders::folder_label(path),
+            path: path.clone(),
+            count: 0,
+            own: 0,
+            volume: false,
+            selectable: true,
+            label: None,
+            children: Vec::new(),
+        })
+        .collect();
+    flatten(app, ui, &empty, 0, &mut rows, &mut meta, None);
     let selected = meta
         .iter()
         .find(|(_, m)| {
@@ -367,6 +386,10 @@ pub(crate) fn move_folder_to(app: &mut LightcraftApp, ctx: &egui::Context, path:
 
 /// The context menu of a Folders row: a folder's own, a disk's (remove it).
 fn row_menu(app: &mut LightcraftApp, ui: &mut egui::Ui, n: &FolderNode) {
+    if n.count == 0 && crate::auto_sync::status(app, &n.path).is_some() {
+        auto_sync_item(app, ui, &n.path);
+        return;
+    }
     if !n.volume {
         folder_menu_for_library(app, ui, n);
         return;
@@ -498,6 +521,22 @@ pub(super) fn synchronize_item(app: &mut LightcraftApp, ui: &mut egui::Ui, n: &F
     // a disk, or a folder holding disks, was chosen as such
     if run && let Err(e) = crate::sync::open(app, &n.path, name, n.volume || !n.selectable) {
         app.toast(ui.ctx(), e);
+    }
+    if n.selectable && !lightcraft_catalog::folders::is_startup_disk(&n.path) {
+        auto_sync_item(app, ui, &n.path);
+    }
+}
+
+fn auto_sync_item(app: &mut LightcraftApp, ui: &mut egui::Ui, path: &str) {
+    let enabled = crate::auto_sync::status(app, path).is_some();
+    if entry("folder", crate::i18n::tr("Auto-sync this folder"))
+        .checked(enabled)
+        .tip(crate::i18n::tr("Check this folder and its subfolders every minute while LightCraft is open"))
+        .widget("folderAutoSync")
+        .show(ui)
+        && let Err(error) = app.run("view.autoSyncFolder", json!({"path": path, "enabled": !enabled}))
+    {
+        app.toast_error(ui.ctx(), error);
     }
 }
 
