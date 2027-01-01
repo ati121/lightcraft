@@ -201,8 +201,9 @@ out as `Custom` values first, because a number merged into such a mode would oth
 reads it (the panel would show 5800 while the photo stayed at as shot); a partial that names a `mode` itself stays
 authoritative. Partials naming both fields mean the same as before.
 
-The desktop UI command `app.copyPhoto` sends the active edited photo to the clipboard
-as 8-bit sRGB pixels without file metadata. Set `longEdge`, `shortEdge`, `width`, `height`,
+The desktop UI command `app.copyPhoto` sends one edited photo to the clipboard as 8-bit sRGB
+pixels without file metadata. It uses the active photo by default. Pass `id` to copy a specific
+photo without changing the selection. Set `longEdge`, `shortEdge`, `width`, `height`,
 `megapixels`, `percent` or the `resize` object as for `app.export`. With both width and height,
 `fit` can be `dimensions` (either orientation) or `widthHeight` (each edge bound separately).
 Omitted or null sizes default to a 2048-pixel long edge. Use `longEdge: 0` for full size.

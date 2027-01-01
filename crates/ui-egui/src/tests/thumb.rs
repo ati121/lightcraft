@@ -207,6 +207,26 @@ fn assert_photo_menu(h: &Headless) {
 }
 
 #[test]
+fn copying_a_selected_thumbnail_uses_the_right_clicked_photo_and_keeps_the_selection() {
+    let mut h = demo();
+    let ids = first_photos(&mut h, 2);
+    run(&mut h, "library.select", json!({"ids": ids, "active": ids[0]}));
+    h.settle(SETTLE);
+    let open = h.request("ui.clickWidget", json!({"id": format!("thumb:{}", ids[1].0), "button": "right"}), T);
+    assert_eq!(open["ok"], true, "{open}");
+    h.settle(SETTLE);
+    let copy = h.request("ui.clickWidget", json!({"id": "button:contextCopyImage"}), T);
+    assert_eq!(copy["ok"], true, "{copy}");
+    h.settle(SETTLE);
+    let sent = h.app.clipboard_photo.as_ref().unwrap();
+    assert_eq!(sent["id"], ids[1].0);
+    assert_eq!(sent["status"], "sent");
+    assert!(h.view.clipboard_image.is_some());
+    assert_eq!(h.app.session.active(), Some(ids[0]));
+    assert_eq!(h.app.session.selected(), ids);
+}
+
+#[test]
 fn right_clicking_the_filmstrips_stack_badge_opens_the_photo_menu() {
     let mut h = demo();
     let ids = first_photos(&mut h, 2);

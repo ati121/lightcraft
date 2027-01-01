@@ -528,15 +528,16 @@ fn crop_display(app: &mut LightcraftApp, d: &DevelopSettings, map: &CanvasMap, c
 fn loupe_context_menu(app: &mut LightcraftApp, ui: &mut egui::Ui, resp: &egui::Response, id: PhotoId) {
     use craft::ui::contract::Show as _;
     host::context_menu(ui, resp, crate::i18n::tr("Photo"), |ui| {
-        craft::ui::menu::Menu::submenu_row(ui, crate::i18n::tr("Zoom"), |ui, _| {
-            for (label, cmd) in [("Fit", "view.zoomFit"), ("100%", "view.zoom100"), ("Zoom In", "view.zoomIn"), ("Zoom Out", "view.zoomOut")] {
-                if craft::ui::menu::MenuItem::new(crate::i18n::tr(label)).show(ui).ran {
-                    let _ = app.run(cmd, json!({}));
+        super::grid::context_menu_with_view(app, ui, id, |app, ui| {
+            craft::ui::menu::Menu::submenu_row(ui, crate::i18n::tr("Zoom"), |ui, _| {
+                for (label, cmd) in [("Fit", "view.zoomFit"), ("100%", "view.zoom100"), ("Zoom In", "view.zoomIn"), ("Zoom Out", "view.zoomOut")] {
+                    if craft::ui::menu::MenuItem::new(crate::i18n::tr(label)).show(ui).ran {
+                        let _ = app.run(cmd, json!({}));
+                    }
                 }
-            }
+            });
+            craft::ui::display::Divider::horizontal().show(ui);
         });
-        craft::ui::display::Divider::horizontal().show(ui);
-        super::grid::context_menu(app, ui, id);
     });
 }
 

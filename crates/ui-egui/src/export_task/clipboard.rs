@@ -4,6 +4,7 @@
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
+use lightcraft_catalog::PhotoId;
 use lightcraft_engine::export::{self, ExportFormat, ExportOptions, MetadataPolicy, Resize};
 use serde_json::{Value, json};
 
@@ -45,6 +46,8 @@ pub(crate) fn clipboard_option(key: &str) -> bool {
 fn options(p: &Value) -> Result<ExportOptions, String> {
     let mut params = if p.is_null() { json!({}) } else { p.clone() };
     let fields = params.as_object_mut().ok_or("app.copyPhoto params must be an object")?;
+    // The command resolves its photo separately from the pixel options.
+    fields.remove("id");
     // A null means "not given", as in the export validator.
     fields.retain(|_, v| !v.is_null());
     if let Some(key) = fields.keys().find(|key| !clipboard_option(key)) {
@@ -70,8 +73,12 @@ pub(crate) fn copy_photo(app: &mut LightcraftApp, p: &Value) -> Result<Value, St
         return Err(crate::i18n::tr("A photo is already being copied.").to_owned());
     }
     let opts = options(p)?;
-    let id = app.session.active().ok_or_else(|| crate::i18n::tr("Select a photo to copy."))?;
-    let photo = app.session.catalog.photo(id).ok_or("no such photo")?;
+    // Right-clicking one of several selected photos can leave another photo active.
+    let id = match p.get("id") {
+        None | Some(Value::Null) => app.session.active().ok_or_else(|| crate::i18n::tr("Select a photo to copy."))?,
+        Some(value) => PhotoId(value.as_u64().ok_or("`id` must be a photo id")?),
+    };
+    let photo = app.session.catalog.photo(id).ok_or_else(|| crate::i18n::tr("no such photo"))?;
     let (width, height) = export::output_size(photo, &opts);
     // The desktop host bounds clipboard image dimensions and pixel count on Wayland.
     // Refuse an oversized request before allocating a render or changing the clipboard.
@@ -222,7 +229,7 @@ mod tests {
     fn cancelled_or_invalid_clipboard_export_leaves_the_host_clipboard_intact() {
         let mut h = setup();
         h.view.clipboard = "earlier text".into();
-        for bad in [json!({"longEdge": 20000, "dontEnlarge": false}), json!({"format": "dng"}), json!({"width": "large"})] {
+        for bad in [json!({"longEdge": 20000, "dontEnlarge": false}), json!({"format": "dng"}), json!({"width": "large"}), json!({"id": "oops"})] {
             assert!(h.app.run("app.copyPhoto", bad).is_err());
         }
         let queued = h.app.run("app.copyPhoto", json!({})).unwrap();

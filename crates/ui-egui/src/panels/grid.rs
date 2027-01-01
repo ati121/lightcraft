@@ -1680,10 +1680,31 @@ impl Row {
     }
 }
 
-/// The photo menu on photo `id`: Open and Edit, rating and labels, albums, files, stacks and edits, locate and
-/// export, delete. It shows framework `MenuItem` rows, submenu rows and dividers, so it belongs in an SDK menu
-/// body (see `detail::host::context_menu`).
+/// The photo menu shared by thumbnails and survey tiles.
 pub fn context_menu(app: &mut LightcraftApp, ui: &mut egui::Ui, id: PhotoId) {
+    context_menu_with_view(app, ui, id, |_, _| {});
+}
+
+/// Keep Copy Image first even when the loupe or Compare adds its own rows.
+pub(super) fn context_menu_with_view(
+    app: &mut LightcraftApp,
+    ui: &mut egui::Ui,
+    id: PhotoId,
+    view_items: impl FnOnce(&mut LightcraftApp, &mut egui::Ui),
+) {
+    // Only select on opening. The closing pass must not undo Auto Advance.
+    if menu_current(ui) && menu_opens_now(ui) && !app.session.selection.contains(id) {
+        let _ = app.run("library.select", json!({"ids": [id.0]}));
+    }
+    if !cfg!(target_arch = "wasm32") {
+        let enabled = !crate::export_task::is_copying(app) && app.session.catalog.photo(id).is_some();
+        if Row::new(crate::i18n::tr("Copy Image")).named("button:contextCopyImage").enabled(enabled).show(ui)
+            && let Err(error) = app.run("app.copyPhoto", json!({"id": id.0}))
+        {
+            app.toast_error(ui.ctx(), error);
+        }
+    }
+    view_items(app, ui);
     context_menu_open_and_edit(app, ui, id);
     context_menu_rate(app, ui, id);
     context_menu_albums(app, ui, id);
@@ -1694,11 +1715,6 @@ pub fn context_menu(app: &mut LightcraftApp, ui: &mut egui::Ui, id: PhotoId) {
 }
 
 fn context_menu_open_and_edit(app: &mut LightcraftApp, ui: &mut egui::Ui, id: PhotoId) {
-    // the menu acts on the selection, which holds the photo it was opened on; only in the pass it opens: a row that
-    // moves the selection on (Auto Advance) must not have the menu's closing pass select the photo again
-    if menu_current(ui) && menu_opens_now(ui) && !app.session.selection.contains(id) {
-        let _ = app.run("library.select", json!({"ids": [id.0]}));
-    }
     if Row::new(crate::i18n::tr("Open in Detail")).show(ui) {
         let _ = app.run("view.detail", json!({}));
     }

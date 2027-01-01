@@ -702,18 +702,19 @@ fn show_compare(app: &mut LightcraftApp, ui: &mut egui::Ui) {
             app.ui.zoom = if app.ui.zoom == Zoom::Fit { Zoom::Percent(100.0) } else { Zoom::Fit };
         }
         super::detail::host::context_menu(ui, &resp, crate::i18n::tr("Compare"), |ui| {
-            if compare_action(ui, "compare:swap", "Swap") {
-                let _ = swap(app);
-            }
-            if compare_action(ui, "compare:makeSelect", "Make Candidate the Select") {
-                let _ = make_select(app);
-            }
-            let label = if app.ui.compare_top_bottom { "Compare Side by Side" } else { "Compare Top and Bottom" };
-            if compare_action(ui, "compare:topBottom", label) {
-                let _ = app.run("compare.topBottom", json!({}));
-            }
-            craft::ui::display::Divider::horizontal().show(ui);
-            super::grid::context_menu(app, ui, id);
+            super::grid::context_menu_with_view(app, ui, id, |app, ui| {
+                if compare_action(ui, "compare:swap", "Swap") {
+                    let _ = swap(app);
+                }
+                if compare_action(ui, "compare:makeSelect", "Make Candidate the Select") {
+                    let _ = make_select(app);
+                }
+                let label = if app.ui.compare_top_bottom { "Compare Side by Side" } else { "Compare Top and Bottom" };
+                if compare_action(ui, "compare:topBottom", label) {
+                    let _ = app.run("compare.topBottom", json!({}));
+                }
+                craft::ui::display::Divider::horizontal().show(ui);
+            });
         });
     }
     ui.painter().line_segment(divider, Stroke::new(1.0, Tokens::get(ui.ctx()).divider));

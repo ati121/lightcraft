@@ -314,6 +314,7 @@
   "Drop to review {n} item{} for import": "松开鼠标以在导入前检查 {n} 个项目{:.0}",
   "Drop to import {n} item{}": "松开鼠标以导入 {n} 个项目{:.0}",
   "Drop to import {n} preset{}": "松开鼠标以导入 {n} 个预设{:.0}",
+  "Could not copy photo: {error}": "复制图片失败：{error}",
   "Could not read {name}: {e}": "无法读取 {name}：{e}",
   "Added {n} photo{}": "已添加 {n} 张照片{:.0}",
   "Where should the Lightroom catalog “{catalog}” go?": "Lightroom 目录“{catalog}”要导入到哪里？",
